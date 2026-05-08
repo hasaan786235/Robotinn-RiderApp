@@ -1,12 +1,11 @@
-import { getData, setData, removeData } from '../storage/asyncStorage';
-import { ASYNC_STORAGE_KEYS } from '../utils/constants';
+import { getData, storeData, removeData, STORAGE_KEYS } from '../storage/asyncStorage';
 
 // Use 10.0.2.2 for Android emulator, localhost for iOS simulator
 // For physical device, use your computer's actual IP address (e.g., 192.168.1.x)
-const BASE_URL = 'http://10.0.2.2:5050/api/v1';
+const BASE_URL = 'http://192.168.1.8:5050/api/v1';
 
-const getAuthHeaders = async (): Promise<HeadersInit> => {
-  const token = await getData(ASYNC_STORAGE_KEYS.AUTH_TOKEN);
+const getAuthHeaders = async () => {
+  const token = await getData(STORAGE_KEYS.AUTH_TOKEN);
   return {
     'Content-Type': 'application/json',
     'Authorization': token ? `Bearer ${token}` : '',
@@ -40,15 +39,15 @@ export const authAPI = {
     });
     const data = await handleResponse(response);
     if (data.token) {
-      await setData(ASYNC_STORAGE_KEYS.AUTH_TOKEN, data.token);
-      await setData(ASYNC_STORAGE_KEYS.USER_DATA, data.user);
+      await storeData(STORAGE_KEYS.AUTH_TOKEN, data.token);
+      await storeData(STORAGE_KEYS.USER_INFO, data.user);
     }
     return data;
   },
 
   logout: async () => {
-    await removeData(ASYNC_STORAGE_KEYS.AUTH_TOKEN);
-    await removeData(ASYNC_STORAGE_KEYS.USER_DATA);
+    await removeData(STORAGE_KEYS.AUTH_TOKEN);
+    await removeData(STORAGE_KEYS.USER_INFO);
   },
 
   getMe: async () => {
@@ -237,6 +236,14 @@ export const earningsAPI = {
   },
 };
 
+// Areas API
+export const areasAPI = {
+  getAll: async () => {
+    const response = await fetch(`${BASE_URL}/areas`);
+    return handleResponse(response);
+  },
+};
+
 export default {
   auth: authAPI,
   orders: ordersAPI,
@@ -245,4 +252,5 @@ export default {
   location: locationAPI,
   users: usersAPI,
   earnings: earningsAPI,
+  areas: areasAPI,
 };

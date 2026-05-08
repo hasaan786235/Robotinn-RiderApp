@@ -11,6 +11,7 @@ import {
   Animated,
   Dimensions,
   Alert,
+  Modal,
 } from 'react-native';
 import LinearGradient from 'react-native-linear-gradient';
 import { useNavigation, NavigationProp } from '@react-navigation/native';
@@ -35,6 +36,8 @@ const LoginScreen = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
+  const [alertVisible, setAlertVisible] = useState(false);
+  const [alertConfig, setAlertConfig] = useState({ title: '', message: '', type: 'success' as 'success' | 'error' });
   
   // Animation refs - these are not hooks, they're just values
   const fadeAnim = useRef(new Animated.Value(0)).current;
@@ -96,14 +99,36 @@ const LoginScreen = () => {
     try {
       const success = await login(email, password);
       if (success) {
-        navigation.navigate('Main');
+        setAlertConfig({
+          title: 'Welcome Back! 🎉',
+          message: 'You have successfully logged in.',
+          type: 'success'
+        });
+        setAlertVisible(true);
       } else {
-        setError('Invalid email or password. Please try again.');
+        setAlertConfig({
+          title: 'Login Failed',
+          message: 'Invalid email or password. Please try again.',
+          type: 'error'
+        });
+        setAlertVisible(true);
       }
     } catch (err) {
-      setError('An error occurred. Please try again.');
+      setAlertConfig({
+        title: 'Error',
+        message: 'An error occurred. Please try again.',
+        type: 'error'
+      });
+      setAlertVisible(true);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleAlertConfirm = () => {
+    setAlertVisible(false);
+    if (alertConfig.type === 'success') {
+      navigation.navigate('Main');
     }
   };
 
@@ -240,6 +265,36 @@ const LoginScreen = () => {
           </Animated.View>
         </ScrollView>
       </KeyboardAvoidingView>
+
+      {/* Custom Alert Modal */}
+      <Modal
+        visible={alertVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setAlertVisible(false)}
+      >
+        <View style={styles.alertOverlay}>
+          <View style={styles.alertContent}>
+            <View style={[styles.alertIconContainer, alertConfig.type === 'success' ? styles.successIcon : styles.errorIcon]}>
+              <Icon
+                name={alertConfig.type === 'success' ? 'check-circle' : 'alert-circle'}
+                size={50}
+                color="#fff"
+              />
+            </View>
+            <Text style={styles.alertTitle}>{alertConfig.title}</Text>
+            <Text style={styles.alertMessage}>{alertConfig.message}</Text>
+            <TouchableOpacity
+              style={[styles.alertButton, alertConfig.type === 'success' ? styles.successButton : styles.errorButton]}
+              onPress={handleAlertConfirm}
+            >
+              <Text style={styles.alertButtonText}>
+                {alertConfig.type === 'success' ? 'Continue' : 'Try Again'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
     </LinearGradient>
   );
 };
@@ -377,6 +432,66 @@ const styles = StyleSheet.create({
   signupText: {
     fontSize: 14,
     color: COLORS.primary,
+    fontWeight: '700',
+  },
+  alertOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.6)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 24,
+  },
+  alertContent: {
+    backgroundColor: COLORS.white,
+    borderRadius: 24,
+    padding: 32,
+    alignItems: 'center',
+    width: '85%',
+    maxWidth: 340,
+  },
+  alertIconContainer: {
+    width: 80,
+    height: 80,
+    borderRadius: 40,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+  successIcon: {
+    backgroundColor: COLORS.primary,
+  },
+  errorIcon: {
+    backgroundColor: '#FF6B6B',
+  },
+  alertTitle: {
+    fontSize: 22,
+    fontWeight: '800',
+    color: COLORS.text.primary,
+    marginBottom: 12,
+    textAlign: 'center',
+  },
+  alertMessage: {
+    fontSize: 15,
+    color: COLORS.text.secondary,
+    textAlign: 'center',
+    marginBottom: 24,
+    lineHeight: 22,
+  },
+  alertButton: {
+    width: '100%',
+    paddingVertical: 14,
+    borderRadius: 12,
+    alignItems: 'center',
+  },
+  successButton: {
+    backgroundColor: COLORS.primary,
+  },
+  errorButton: {
+    backgroundColor: '#FF6B6B',
+  },
+  alertButtonText: {
+    color: '#fff',
+    fontSize: 16,
     fontWeight: '700',
   },
 });

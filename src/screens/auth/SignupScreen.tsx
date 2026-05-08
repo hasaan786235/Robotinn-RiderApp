@@ -12,6 +12,7 @@ import {
   Image,
   Animated,
   Dimensions,
+  Alert,
 } from 'react-native';
 import LinearGradient from 'react-native-linear-gradient';
 import { useNavigation, NavigationProp } from '@react-navigation/native';
@@ -22,10 +23,13 @@ import Icon from 'react-native-vector-icons/Feather';
 import { AuthStackParamList } from '../../navigation/AuthNavigator';
 import { RootStackParamList } from '../../navigation/AppNavigator';
 import { useUser } from '../../context/UserContext';
+import { authAPI, areasAPI } from '../../services/api';
+import { storeData, STORAGE_KEYS } from '../../storage/asyncStorage';
 
 const { width, height } = Dimensions.get('window');
 
-const ISLAMABAD_AREAS = [
+// Static fallback areas
+const STATIC_AREAS = [
   'F-6', 'F-7', 'F-8', 'F-10', 'F-11',
   'G-6', 'G-7', 'G-8', 'G-9', 'G-10', 'G-11',
   'E-7', 'E-8', 'E-9', 'E-11',
@@ -44,6 +48,7 @@ const SignupScreen = () => {
   const [formData, setFormData] = useState({
     name: '',
     email: '',
+    phone: '',
     password: '',
     confirmPassword: '',
     area: ''
@@ -53,6 +58,25 @@ const SignupScreen = () => {
   const [error, setError] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [areas, setAreas] = useState<string[]>(STATIC_AREAS);
+  const [alertVisible, setAlertVisible] = useState(false);
+  const [alertConfig, setAlertConfig] = useState({ title: '', message: '', type: 'success' as 'success' | 'error' });
+
+  // Fetch areas from backend
+  useEffect(() => {
+    const fetchAreas = async () => {
+      try {
+        const response = await areasAPI.getAll();
+        if (response.success && response.data && response.data.length > 0) {
+          const areaNames = response.data.map((area: any) => area.name);
+          setAreas(areaNames);
+        }
+      } catch (err) {
+        console.log('Error fetching areas:', err);
+      }
+    };
+    fetchAreas();
+  }, []);
 
   // Animation refs
   const fadeAnim = useRef(new Animated.Value(0)).current;
@@ -95,9 +119,9 @@ const SignupScreen = () => {
   }, []);
 
   const handleSignup = async () => {
-    const { name, email, password, confirmPassword, area } = formData;
+    const { name, email, phone, password, confirmPassword, area } = formData;
 
-    if (!name || !email || !password || !confirmPassword || !area) {
+    if (!name || !email || !phone || !password || !confirmPassword || !area) {
       setError('Please fill all fields and select area.');
       return;
     }
@@ -105,6 +129,11 @@ const SignupScreen = () => {
     const emailRegex = /^\S+@\S+\.\S+$/;
     if (!emailRegex.test(email)) {
       setError('Please enter a valid email address.');
+      return;
+    }
+
+    if (phone.length < 5 || phone.length > 20) {
+      setError('Phone number must be between 5 and 20 characters.');
       return;
     }
 
@@ -122,16 +151,52 @@ const SignupScreen = () => {
     setLoading(true);
 
     try {
-      await setRider({
+      const response = await authAPI.register({
         name,
         email,
+        phone,
+        password,
+        type: 'rider',
         area,
       });
-      navigation.navigate('Main');
-    } catch (err) {
-      setError('An error occurred. Please try again.');
+
+      if (response.success) {
+        await setRider({
+          name,
+          email,
+          area,
+        });
+        await storeData(STORAGE_KEYS.IS_AUTHENTICATED, true);
+        setAlertConfig({
+          title: 'Welcome to RobotInn! 🎉',
+          message: 'Your account has been created successfully. Please login to continue.',
+          type: 'success'
+        });
+        setAlertVisible(true);
+      } else {
+        setAlertConfig({
+          title: 'Registration Failed',
+          message: response.message || 'Please try again.',
+          type: 'error'
+        });
+        setAlertVisible(true);
+      }
+    } catch (err: any) {
+      setAlertConfig({
+        title: 'Error',
+        message: err.message || 'An error occurred. Please try again.',
+        type: 'error'
+      });
+      setAlertVisible(true);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleAlertConfirm = () => {
+    setAlertVisible(false);
+    if (alertConfig.type === 'success') {
+      navigation.navigate('Login');
     }
   };
 
@@ -228,6 +293,15 @@ const SignupScreen = () => {
                   keyboardType="email-address"
                   autoCapitalize="none"
                   icon={<Icon name="mail" size={20} color={COLORS.primary} />}
+                />
+
+                <CustomInput
+                  label="Phone Number"
+                  placeholder="03123456789"
+                  value={formData.phone}
+                  onChangeText={(text) => updateFormField('phone', text)}
+                  keyboardType="phone-pad"
+                  icon={<Icon name="phone" size={20} color={COLORS.primary} />}
                 />
 
                 <View style={styles.areaSection}>
@@ -333,13 +407,43 @@ const SignupScreen = () => {
                 </TouchableOpacity>
               </View>
               <FlatList
-                data={ISLAMABAD_AREAS}
+                data={areas}
                 keyExtractor={(item) => item}
                 renderItem={renderAreaItem}
                 contentContainerStyle={styles.areaList}
                 showsVerticalScrollIndicator={false}
               />
             </LinearGradient>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Custom Alert Modal */}
+      <Modal
+        visible={alertVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setAlertVisible(false)}
+      >
+        <View style={styles.alertOverlay}>
+          <View style={styles.alertContent}>
+            <View style={[styles.alertIconContainer, alertConfig.type === 'success' ? styles.successIcon : styles.errorIcon]}>
+              <Icon
+                name={alertConfig.type === 'success' ? 'check-circle' : 'alert-circle'}
+                size={50}
+                color="#fff"
+              />
+            </View>
+            <Text style={styles.alertTitle}>{alertConfig.title}</Text>
+            <Text style={styles.alertMessage}>{alertConfig.message}</Text>
+            <TouchableOpacity
+              style={[styles.alertButton, alertConfig.type === 'success' ? styles.successButton : styles.errorButton]}
+              onPress={handleAlertConfirm}
+            >
+              <Text style={styles.alertButtonText}>
+                {alertConfig.type === 'success' ? 'Go to Login' : 'Try Again'}
+              </Text>
+            </TouchableOpacity>
           </View>
         </View>
       </Modal>
@@ -530,6 +634,66 @@ const styles = StyleSheet.create({
   },
   selectedAreaText: {
     color: COLORS.primary,
+    fontWeight: '700',
+  },
+  alertOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.6)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 24,
+  },
+  alertContent: {
+    backgroundColor: COLORS.white,
+    borderRadius: 24,
+    padding: 32,
+    alignItems: 'center',
+    width: '85%',
+    maxWidth: 340,
+  },
+  alertIconContainer: {
+    width: 80,
+    height: 80,
+    borderRadius: 40,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+  successIcon: {
+    backgroundColor: COLORS.primary,
+  },
+  errorIcon: {
+    backgroundColor: '#FF6B6B',
+  },
+  alertTitle: {
+    fontSize: 22,
+    fontWeight: '800',
+    color: COLORS.text.primary,
+    marginBottom: 12,
+    textAlign: 'center',
+  },
+  alertMessage: {
+    fontSize: 15,
+    color: COLORS.text.secondary,
+    textAlign: 'center',
+    marginBottom: 24,
+    lineHeight: 22,
+  },
+  alertButton: {
+    width: '100%',
+    paddingVertical: 14,
+    borderRadius: 12,
+    alignItems: 'center',
+  },
+  successButton: {
+    backgroundColor: COLORS.primary,
+  },
+  errorButton: {
+    backgroundColor: '#FF6B6B',
+  },
+  alertButtonText: {
+    color: '#fff',
+    fontSize: 16,
     fontWeight: '700',
   },
 });

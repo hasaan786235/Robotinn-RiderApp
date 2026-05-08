@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { getData, storeData, removeData, STORAGE_KEYS } from '../storage/asyncStorage';
+import { authAPI } from '../services/api';
 
 export type RiderInfo = {
   name: string;
@@ -95,19 +96,30 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const login = async (email: string, password: string): Promise<boolean> => {
-    // In a real app, you would validate credentials with an API
-    // For now, we simulate successful login
-    const nameFromEmail = email.split('@')[0] || 'Rider';
-    const riderInfo: RiderInfo = {
-      name: nameFromEmail,
-      email,
-    };
-    
-    await setRider(riderInfo);
-    await storeData(STORAGE_KEYS.IS_AUTHENTICATED, true);
-    await storeData(STORAGE_KEYS.AUTH_TOKEN, 'mock_token_' + Date.now());
-    setIsAuthenticated(true);
-    return true;
+    try {
+      const response = await authAPI.login(email, password);
+      
+      if (response.success && response.user) {
+        const userData = response.user;
+        const riderInfo: RiderInfo = {
+          name: userData.name || '',
+          email: userData.email || email,
+          phone: userData.phone,
+          area: userData.area,
+          vehicle: userData.vehicle,
+          profilePic: userData.avatar,
+        };
+        
+        await setRider(riderInfo);
+        await storeData(STORAGE_KEYS.IS_AUTHENTICATED, true);
+        setIsAuthenticated(true);
+        return true;
+      }
+      return false;
+    } catch (error) {
+      console.log('Login error:', error);
+      return false;
+    }
   };
 
   const logout = async () => {
