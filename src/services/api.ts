@@ -1,0 +1,248 @@
+import { getData, setData, removeData } from '../storage/asyncStorage';
+import { ASYNC_STORAGE_KEYS } from '../utils/constants';
+
+// Use 10.0.2.2 for Android emulator, localhost for iOS simulator
+// For physical device, use your computer's actual IP address (e.g., 192.168.1.x)
+const BASE_URL = 'http://10.0.2.2:5050/api/v1';
+
+const getAuthHeaders = async (): Promise<HeadersInit> => {
+  const token = await getData(ASYNC_STORAGE_KEYS.AUTH_TOKEN);
+  return {
+    'Content-Type': 'application/json',
+    'Authorization': token ? `Bearer ${token}` : '',
+  };
+};
+
+const handleResponse = async (response: Response) => {
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.message || 'Something went wrong');
+  }
+  return data;
+};
+
+// Auth APIs
+export const authAPI = {
+  register: async (userData: any) => {
+    const response = await fetch(`${BASE_URL}/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(userData),
+    });
+    return handleResponse(response);
+  },
+
+  login: async (email: string, password: string) => {
+    const response = await fetch(`${BASE_URL}/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password }),
+    });
+    const data = await handleResponse(response);
+    if (data.token) {
+      await setData(ASYNC_STORAGE_KEYS.AUTH_TOKEN, data.token);
+      await setData(ASYNC_STORAGE_KEYS.USER_DATA, data.user);
+    }
+    return data;
+  },
+
+  logout: async () => {
+    await removeData(ASYNC_STORAGE_KEYS.AUTH_TOKEN);
+    await removeData(ASYNC_STORAGE_KEYS.USER_DATA);
+  },
+
+  getMe: async () => {
+    const response = await fetch(`${BASE_URL}/auth/me`, {
+      headers: await getAuthHeaders(),
+    });
+    return handleResponse(response);
+  },
+};
+
+// Orders APIs
+export const ordersAPI = {
+  getAvailable: async (params: any = {}) => {
+    const queryString = new URLSearchParams(params).toString();
+    const response = await fetch(`${BASE_URL}/orders/available?${queryString}`, {
+      headers: await getAuthHeaders(),
+    });
+    return handleResponse(response);
+  },
+
+  getMyOrders: async (params: any = {}) => {
+    const queryString = new URLSearchParams(params).toString();
+    const response = await fetch(`${BASE_URL}/orders/rider-orders?${queryString}`, {
+      headers: await getAuthHeaders(),
+    });
+    return handleResponse(response);
+  },
+
+  getById: async (id: string) => {
+    const response = await fetch(`${BASE_URL}/orders/${id}`, {
+      headers: await getAuthHeaders(),
+    });
+    return handleResponse(response);
+  },
+
+  accept: async (id: string) => {
+    const response = await fetch(`${BASE_URL}/orders/${id}/accept`, {
+      method: 'PUT',
+      headers: await getAuthHeaders(),
+    });
+    return handleResponse(response);
+  },
+
+  updateStatus: async (id: string, status: string, notes?: string) => {
+    const response = await fetch(`${BASE_URL}/orders/${id}/status`, {
+      method: 'PUT',
+      headers: await getAuthHeaders(),
+      body: JSON.stringify({ status, notes }),
+    });
+    return handleResponse(response);
+  },
+
+  submitBill: async (id: string, billData: any) => {
+    const response = await fetch(`${BASE_URL}/orders/${id}/bill`, {
+      method: 'PUT',
+      headers: await getAuthHeaders(),
+      body: JSON.stringify(billData),
+    });
+    return handleResponse(response);
+  },
+};
+
+// Shifts APIs
+export const shiftsAPI = {
+  start: async () => {
+    const response = await fetch(`${BASE_URL}/shifts/start`, {
+      method: 'POST',
+      headers: await getAuthHeaders(),
+    });
+    return handleResponse(response);
+  },
+
+  end: async () => {
+    const response = await fetch(`${BASE_URL}/shifts/end`, {
+      method: 'POST',
+      headers: await getAuthHeaders(),
+    });
+    return handleResponse(response);
+  },
+
+  getMyShifts: async (params: any = {}) => {
+    const queryString = new URLSearchParams(params).toString();
+    const response = await fetch(`${BASE_URL}/shifts/my-shifts?${queryString}`, {
+      headers: await getAuthHeaders(),
+    });
+    return handleResponse(response);
+  },
+
+  getCurrent: async () => {
+    const response = await fetch(`${BASE_URL}/shifts/current`, {
+      headers: await getAuthHeaders(),
+    });
+    return handleResponse(response);
+  },
+};
+
+// Notifications APIs
+export const notificationsAPI = {
+  getAll: async (params: any = {}) => {
+    const queryString = new URLSearchParams(params).toString();
+    const response = await fetch(`${BASE_URL}/notifications?${queryString}`, {
+      headers: await getAuthHeaders(),
+    });
+    return handleResponse(response);
+  },
+
+  markAsRead: async (id: string) => {
+    const response = await fetch(`${BASE_URL}/notifications/${id}/read`, {
+      method: 'PUT',
+      headers: await getAuthHeaders(),
+    });
+    return handleResponse(response);
+  },
+
+  markAllAsRead: async () => {
+    const response = await fetch(`${BASE_URL}/notifications/read-all`, {
+      method: 'PUT',
+      headers: await getAuthHeaders(),
+    });
+    return handleResponse(response);
+  },
+
+  registerToken: async (token: string, deviceType: string) => {
+    const response = await fetch(`${BASE_URL}/notifications/token`, {
+      method: 'POST',
+      headers: await getAuthHeaders(),
+      body: JSON.stringify({ token, deviceType }),
+    });
+    return handleResponse(response);
+  },
+};
+
+// Rider Location APIs
+export const locationAPI = {
+  updateLocation: async (lat: number, lng: number) => {
+    const response = await fetch(`${BASE_URL}/riders/location`, {
+      method: 'PUT',
+      headers: await getAuthHeaders(),
+      body: JSON.stringify({ lat, lng }),
+    });
+    return handleResponse(response);
+  },
+
+  getNearbyOrders: async (lat: number, lng: number, radius: number = 5) => {
+    const response = await fetch(`${BASE_URL}/riders/nearby-orders?lat=${lat}&lng=${lng}&radius=${radius}`, {
+      headers: await getAuthHeaders(),
+    });
+    return handleResponse(response);
+  },
+};
+
+// Users APIs (for profile)
+export const usersAPI = {
+  updateProfile: async (userData: any) => {
+    const response = await fetch(`${BASE_URL}/users/profile`, {
+      method: 'PUT',
+      headers: await getAuthHeaders(),
+      body: JSON.stringify(userData),
+    });
+    return handleResponse(response);
+  },
+
+  getProfile: async () => {
+    const response = await fetch(`${BASE_URL}/users/profile`, {
+      headers: await getAuthHeaders(),
+    });
+    return handleResponse(response);
+  },
+};
+
+// Earnings APIs
+export const earningsAPI = {
+  getSummary: async () => {
+    const response = await fetch(`${BASE_URL}/riders/earnings`, {
+      headers: await getAuthHeaders(),
+    });
+    return handleResponse(response);
+  },
+
+  getHistory: async (params: any = {}) => {
+    const queryString = new URLSearchParams(params).toString();
+    const response = await fetch(`${BASE_URL}/riders/earnings/history?${queryString}`, {
+      headers: await getAuthHeaders(),
+    });
+    return handleResponse(response);
+  },
+};
+
+export default {
+  auth: authAPI,
+  orders: ordersAPI,
+  shifts: shiftsAPI,
+  notifications: notificationsAPI,
+  location: locationAPI,
+  users: usersAPI,
+  earnings: earningsAPI,
+};
