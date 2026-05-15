@@ -1,8 +1,10 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
+import { Alert } from 'react-native';
 import { getData, storeData, removeData, STORAGE_KEYS } from '../storage/asyncStorage';
-import { authAPI } from '../services/api';
+import { authAPI, shiftsAPI } from '../services/api';
 
 export type RiderInfo = {
+  id?: string;
   name: string;
   email: string;
   phone?: string;
@@ -31,10 +33,12 @@ type UserContextValue = {
   rider: RiderInfo | null;
   setRider: (info: RiderInfo) => Promise<void>;
   isAuthenticated: boolean;
+  isLoading: boolean;
   login: (email: string, password: string) => Promise<boolean>;
   logout: () => Promise<void>;
   isShiftActive: boolean;
   toggleShift: () => Promise<void>;
+  refreshShiftFromServer: () => Promise<void>;
   shiftHistory: ShiftRecord[];
   notifications: AppNotification[];
   unreadCount: number;
@@ -49,14 +53,27 @@ const UserContext = createContext<UserContextValue | undefined>(undefined);
 export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [rider, setRiderState] = useState<RiderInfo | null>(null);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
   const [isShiftActive, setIsShiftActive] = useState(false);
   const [shiftHistory, setShiftHistory] = useState<ShiftRecord[]>([]);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [lastUpdatedAt, setLastUpdatedAt] = useState<string | undefined>(undefined);
 
+  const refreshShiftFromServer = useCallback(async () => {
+    try {
+      const token = await getData(STORAGE_KEYS.AUTH_TOKEN);
+      if (!token) return;
+      const res = await shiftsAPI.getCurrent();
+      const active = !!(res?.data?.isActive);
+      setIsShiftActive(active);
+      await storeData(STORAGE_KEYS.SHIFT_STATUS, { active });
+    } catch {
+      // Keep local state if offline or session expired
+    }
+  }, []);
+
   useEffect(() => {
     (async () => {
-      // Check auth status
       const authStatus = await getData(STORAGE_KEYS.IS_AUTHENTICATED);
       if (authStatus === true) {
         setIsAuthenticated(true);
@@ -71,6 +88,10 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (Array.isArray(savedShift.history)) setShiftHistory(savedShift.history);
       }
 
+      if (authStatus === true) {
+        await refreshShiftFromServer();
+      }
+
       const savedNotifications = await getData(STORAGE_KEYS.NOTIFICATIONS);
       if (Array.isArray(savedNotifications) && savedNotifications.length > 0) {
         setNotifications(savedNotifications);
@@ -79,7 +100,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
           {
             id: '1',
             title: 'Welcome to RobotInn Rider',
-            body: 'Start your first shift to receive delivery orders.',
+            body: 'Start your shift from the dashboard to receive orders in your area.',
             time: 'Just now',
             read: false,
           },
@@ -87,8 +108,10 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setNotifications(initial);
         await storeData(STORAGE_KEYS.NOTIFICATIONS, initial);
       }
+
+      setIsLoading(false);
     })();
-  }, []);
+  }, [refreshShiftFromServer]);
 
   const setRider = async (info: RiderInfo) => {
     setRiderState(info);
@@ -98,10 +121,12 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const login = async (email: string, password: string): Promise<boolean> => {
     try {
       const response = await authAPI.login(email, password);
-      
+
       if (response.success && response.user) {
         const userData = response.user;
+        const mongoId = userData.id != null ? String(userData.id) : undefined;
         const riderInfo: RiderInfo = {
+          id: mongoId,
           name: userData.name || '',
           email: userData.email || email,
           phone: userData.phone,
@@ -109,10 +134,14 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
           vehicle: userData.vehicle,
           profilePic: userData.avatar,
         };
-        
+
         await setRider(riderInfo);
+        if (mongoId) {
+          await storeData(STORAGE_KEYS.USER_INFO, { ...riderInfo, id: mongoId });
+        }
         await storeData(STORAGE_KEYS.IS_AUTHENTICATED, true);
         setIsAuthenticated(true);
+        await refreshShiftFromServer();
         return true;
       }
       return false;
@@ -125,40 +154,24 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const logout = async () => {
     setIsAuthenticated(false);
     setRiderState(null);
+    setIsShiftActive(false);
     await storeData(STORAGE_KEYS.IS_AUTHENTICATED, false);
     await removeData(STORAGE_KEYS.AUTH_TOKEN);
     await removeData(STORAGE_KEYS.USER_INFO);
+    await storeData(STORAGE_KEYS.SHIFT_STATUS, { active: false });
+    await authAPI.logout();
   };
 
   const toggleShift = async () => {
-    const now = new Date();
-    const date = now.toDateString();
-    const time = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-
-    let updatedHistory = [...shiftHistory];
-    let active = !isShiftActive;
-
-    if (active) {
-      updatedHistory = [
-        {
-          id: now.getTime().toString(),
-          date,
-          startTime: time,
-          status: 'active',
-        },
-        ...updatedHistory,
-      ];
-    } else {
-      updatedHistory = updatedHistory.map((record, index) =>
-        index === 0 && record.status === 'active'
-          ? { ...record, status: 'ended', endTime: time }
-          : record
-      );
+    const targetActive = !isShiftActive;
+    try {
+      await shiftsAPI.toggle(targetActive, { lat: null, lng: null });
+      setIsShiftActive(targetActive);
+      await storeData(STORAGE_KEYS.SHIFT_STATUS, { active: targetActive });
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : 'Could not update shift';
+      Alert.alert('Shift', msg);
     }
-
-    setIsShiftActive(active);
-    setShiftHistory(updatedHistory);
-    await storeData(STORAGE_KEYS.SHIFT_STATUS, { active, history: updatedHistory });
   };
 
   const markAllNotificationsRead = async () => {
@@ -168,9 +181,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const markNotificationRead = async (id: string) => {
-    const updated = notifications.map(n =>
-      n.id === id ? { ...n, read: true } : n
-    );
+    const updated = notifications.map(n => (n.id === id ? { ...n, read: true } : n));
     setNotifications(updated);
     await storeData(STORAGE_KEYS.NOTIFICATIONS, updated);
   };
@@ -183,10 +194,12 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
         rider,
         setRider,
         isAuthenticated,
+        isLoading,
         login,
         logout,
         isShiftActive,
         toggleShift,
+        refreshShiftFromServer,
         shiftHistory,
         notifications,
         unreadCount,

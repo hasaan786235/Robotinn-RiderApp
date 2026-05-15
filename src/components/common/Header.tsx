@@ -325,7 +325,7 @@ const CustomHeader: React.FC<HeaderProps> = ({
                       subtitle: 'View all notifications',
                       iconColor: '#F2994A',
                       iconBg: '#FEF3E8',
-                      badge: unreadCount,
+      
                     },
                   ].map(item => (
                     <TouchableOpacity

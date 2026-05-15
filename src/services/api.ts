@@ -102,7 +102,7 @@ export const ordersAPI = {
 
   submitBill: async (id: string, billData: any) => {
     const response = await fetch(`${BASE_URL}/orders/${id}/bill`, {
-      method: 'PUT',
+      method: 'POST',
       headers: await getAuthHeaders(),
       body: JSON.stringify(billData),
     });
@@ -110,27 +110,23 @@ export const ordersAPI = {
   },
 };
 
-// Shifts APIs
+// Shifts APIs (backend: POST /shifts/toggle, GET /shifts/current, GET /shifts/history)
 export const shiftsAPI = {
-  start: async () => {
-    const response = await fetch(`${BASE_URL}/shifts/start`, {
+  toggle: async (isActive: boolean, location?: { lat: number | null; lng: number | null }) => {
+    const response = await fetch(`${BASE_URL}/shifts/toggle`, {
       method: 'POST',
       headers: await getAuthHeaders(),
-    });
-    return handleResponse(response);
-  },
-
-  end: async () => {
-    const response = await fetch(`${BASE_URL}/shifts/end`, {
-      method: 'POST',
-      headers: await getAuthHeaders(),
+      body: JSON.stringify({
+        isActive,
+        location: location && (location.lat != null || location.lng != null) ? location : undefined,
+      }),
     });
     return handleResponse(response);
   },
 
   getMyShifts: async (params: any = {}) => {
     const queryString = new URLSearchParams(params).toString();
-    const response = await fetch(`${BASE_URL}/shifts/my-shifts?${queryString}`, {
+    const response = await fetch(`${BASE_URL}/shifts/history?${queryString}`, {
       headers: await getAuthHeaders(),
     });
     return handleResponse(response);
@@ -244,6 +240,76 @@ export const areasAPI = {
   },
 };
 
+// Chat APIs
+export const chatAPI = {
+  getConversations: async () => {
+    const response = await fetch(`${BASE_URL}/chat/conversations`, {
+      headers: await getAuthHeaders(),
+    });
+    return handleResponse(response);
+  },
+
+  startConversation: async (participantId: string, orderId?: string) => {
+    const response = await fetch(`${BASE_URL}/chat/conversations`, {
+      method: 'POST',
+      headers: await getAuthHeaders(),
+      body: JSON.stringify({
+        participantId,
+        ...(orderId ? { orderId } : {}),
+      }),
+    });
+    return handleResponse(response);
+  },
+
+  getMessages: async (conversationId: string, params: { page?: number; limit?: number } = {}) => {
+    const queryString = new URLSearchParams(
+      Object.entries(params).reduce((acc, [k, v]) => {
+        if (v != null) acc[k] = String(v);
+        return acc;
+      }, {} as Record<string, string>)
+    ).toString();
+    const response = await fetch(
+      `${BASE_URL}/chat/conversations/${conversationId}/messages?${queryString}`,
+      { headers: await getAuthHeaders() }
+    );
+    return handleResponse(response);
+  },
+
+  sendMessage: async (conversationId: string, text: string) => {
+    const response = await fetch(`${BASE_URL}/chat/conversations/${conversationId}/messages`, {
+      method: 'POST',
+      headers: await getAuthHeaders(),
+      body: JSON.stringify({ text }),
+    });
+    return handleResponse(response);
+  },
+
+  markRead: async (conversationId: string) => {
+    const response = await fetch(`${BASE_URL}/chat/conversations/${conversationId}/read`, {
+      method: 'PUT',
+      headers: await getAuthHeaders(),
+    });
+    return handleResponse(response);
+  },
+};
+
+/** Start or reuse a conversation and optionally send the first message (e.g. order accepted). */
+export async function openCustomerChat(options: {
+  customerId: string;
+  orderCode?: string;
+  autoMessage?: string;
+}): Promise<string> {
+  const res = await chatAPI.startConversation(options.customerId, options.orderCode);
+  const conversationId = res.data?.id;
+  if (!conversationId) {
+    throw new Error('Could not open conversation');
+  }
+  if (options.autoMessage?.trim()) {
+    await chatAPI.sendMessage(conversationId, options.autoMessage.trim());
+  }
+  return conversationId;
+}
+
 export default {
   auth: authAPI,
   orders: ordersAPI,
@@ -253,4 +319,5 @@ export default {
   users: usersAPI,
   earnings: earningsAPI,
   areas: areasAPI,
+  chat: chatAPI,
 };

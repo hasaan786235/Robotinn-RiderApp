@@ -10,7 +10,7 @@ const { width, height } = Dimensions.get('window');
 
 const SplashScreen = () => {
   const navigation = useNavigation<NavigationProp<RootStackParamList>>();
-  const { isAuthenticated } = useUser();
+  const { isAuthenticated, isLoading } = useUser();
   
   // Animation values
   const rotateValue = useRef(new Animated.Value(0)).current;
@@ -66,15 +66,17 @@ const SplashScreen = () => {
     ).start();
 
     const timer = setTimeout(() => {
-      if (isAuthenticated) {
-        navigation.navigate('Main');
-      } else {
-        navigation.navigate('Auth');
+      if (!isLoading) {
+        if (isAuthenticated) {
+          navigation.navigate('Main' as never);
+        } else {
+          navigation.navigate('Auth' as never);
+        }
       }
     }, 2800);
 
     return () => clearTimeout(timer);
-  }, []);
+  }, [isLoading, isAuthenticated]);
 
   const spin = rotateValue.interpolate({
     inputRange: [0, 1],

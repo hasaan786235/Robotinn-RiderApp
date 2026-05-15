@@ -8,12 +8,22 @@ export const ISLAMABAD_AREAS = [
   'Gulberg Residencia', 'Bani Gala'
 ];
 
-export type OrderStatus = 'new' | 'pending' | 'accepted' | 'processing' | 'completed';
+/** Matches backend Order.status */
+export type OrderStatus =
+  | 'pending'
+  | 'accepted'
+  | 'processing'
+  | 'picked'
+  | 'delivered'
+  | 'cancelled';
 
 export interface Order {
+  /** MongoDB _id — required for accept / status / bill APIs */
+  _id: string;
+  /** Human-readable order id (e.g. ORD-20250514-001) */
   id: string;
   customer: string;
-  customerId: string;
+  customerId?: string;
   pickup: string;
   dropoff: string;
   price: string;
@@ -23,10 +33,18 @@ export interface Order {
   items?: string[];
   deliveryPrice?: string;
   deliveryTime?: string;
+  total?: number;
+  bill?: {
+    productPrice?: number;
+    shippingFee?: number;
+    deliveryTime?: number;
+    total?: number;
+  };
 }
 
 export const MOCK_ORDERS: Order[] = [
   {
+    _id: '507f1f77bcf86cd799439011',
     id: '1',
     customer: 'Sarah Khan',
     customerId: 'cust_1',
@@ -34,11 +52,12 @@ export const MOCK_ORDERS: Order[] = [
     dropoff: 'E-11/3, Islamabad',
     price: '250',
     time: '30 mins',
-    status: 'new',
+    status: 'pending',
     area: 'F-7',
     items: ['Zinger Burger', 'Fries', 'Coke']
   },
   {
+    _id: '507f1f77bcf86cd799439012',
     id: '2',
     customer: 'Ali Ahmed',
     customerId: 'cust_2',
@@ -53,6 +72,7 @@ export const MOCK_ORDERS: Order[] = [
     deliveryTime: '25'
   },
   {
+    _id: '507f1f77bcf86cd799439013',
     id: '3',
     customer: 'Maria J.',
     customerId: 'cust_3',
@@ -67,6 +87,7 @@ export const MOCK_ORDERS: Order[] = [
     deliveryTime: '40'
   },
   {
+    _id: '507f1f77bcf86cd799439014',
     id: '4',
     customer: 'Abdullah Malik',
     customerId: 'cust_4',
@@ -74,11 +95,12 @@ export const MOCK_ORDERS: Order[] = [
     dropoff: 'I-8/3, Islamabad',
     price: '450',
     time: '35 mins',
-    status: 'new',
+    status: 'pending',
     area: 'G-9',
     items: ['Big Mac Meal', 'Happy Meal', 'McFlurry']
   },
   {
+    _id: '507f1f77bcf86cd799439015',
     id: '5',
     customer: 'Fatima Hassan',
     customerId: 'cust_5',
@@ -86,13 +108,14 @@ export const MOCK_ORDERS: Order[] = [
     dropoff: 'E-9/1, Islamabad',
     price: '1200',
     time: '50 mins',
-    status: 'completed',
+    status: 'delivered',
     area: 'F-10',
     items: ['Large Pizza', 'Wings', 'Garlic Bread'],
     deliveryPrice: '180',
     deliveryTime: '45'
   },
   {
+    _id: '507f1f77bcf86cd799439016',
     id: '6',
     customer: 'Ahmed Raza',
     customerId: 'cust_6',
@@ -105,6 +128,7 @@ export const MOCK_ORDERS: Order[] = [
     items: ['Whopper Meal', 'Onion Rings', 'Coke']
   },
   {
+    _id: '507f1f77bcf86cd799439017',
     id: '7',
     customer: 'Sana Javed',
     customerId: 'cust_7',

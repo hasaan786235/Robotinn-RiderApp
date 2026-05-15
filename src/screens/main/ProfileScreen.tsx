@@ -9,6 +9,7 @@ import Icon from 'react-native-vector-icons/Feather';
 import { ProfileStackParamList } from '../../navigation/MainTabNavigator';
 import { RootStackParamList } from '../../navigation/AppNavigator';
 import { useUser } from '../../context/UserContext';
+import { usersAPI } from '../../services/api';
 
 const ProfileScreen = () => {
   const navigation = useNavigation<NavigationProp<ProfileStackParamList>>();
@@ -27,11 +28,13 @@ const ProfileScreen = () => {
     { icon: 'headphones' as const, label: 'Help & Support', screen: 'Support', color: COLORS.secondary },
   ];
 
-  const [name, setName] = useState('Ahmed Hassan');
-  const [email, setEmail] = useState('rider@robotinn.com');
-  const [phone, setPhone] = useState('+92 300 1234567');
-  const [vehicle, setVehicle] = useState('Bike - Honda CG 125');
-  const [area, setArea] = useState('G-10, Islamabad');
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
+  const [vehicle, setVehicle] = useState('');
+  const [area, setArea] = useState('');
+  const [rating, setRating] = useState(0);
+  const [deliveries, setDeliveries] = useState(0);
 
   useEffect(() => {
     if (rider) {
@@ -43,6 +46,21 @@ const ProfileScreen = () => {
       if (rider.vehicle) setVehicle(rider.vehicle);
     }
   }, [rider]);
+
+  useEffect(() => {
+    const fetchRiderStats = async () => {
+      try {
+        const response = await usersAPI.getProfile();
+        if (response.success && response.data) {
+          if (response.data.rating) setRating(response.data.rating);
+          if (response.data.deliveries) setDeliveries(response.data.deliveries);
+        }
+      } catch (error) {
+        console.log('Error fetching rider stats:', error);
+      }
+    };
+    fetchRiderStats();
+  }, []);
 
   const handleLogout = () => {
     Alert.alert(
@@ -90,10 +108,10 @@ const ProfileScreen = () => {
 
   return (
     <View style={styles.container}>
-      <CustomHeader 
+      <CustomHeader
         showProfile
         showLogo
-        username="Ahmed"
+        username={name}
         rightIcon="bell"
         rightIconBadge={0}
         showAvatar
@@ -128,12 +146,12 @@ const ProfileScreen = () => {
             <Text style={styles.infoLabel}>Rating</Text>
             <View style={styles.ratingRow}>
               <Icon name="star" size={16} color={COLORS.warning} />
-              <Text style={styles.infoValue}> 4.8</Text>
+              <Text style={styles.infoValue}> {rating > 0 ? rating.toFixed(1) : '-'}</Text>
             </View>
           </CustomCard>
           <CustomCard style={styles.infoCard}>
             <Text style={styles.infoLabel}>Deliveries</Text>
-            <Text style={styles.infoValue}>124</Text>
+            <Text style={styles.infoValue}>{deliveries}</Text>
           </CustomCard>
         </View>
 

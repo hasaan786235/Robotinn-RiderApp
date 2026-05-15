@@ -1,4 +1,4 @@
-import React, { useRef, useEffect } from 'react';
+import React, { useRef, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -6,27 +6,123 @@ import {
   ScrollView,
   TouchableOpacity,
   Animated,
-  Dimensions,
   RefreshControl,
   Platform,
-  StatusBar
 } from 'react-native';
 import { COLORS, SPACING, GRADIENTS, SHADOWS } from '../../theme';
 import CustomHeader from '../../components/common/Header';
-import CustomCard from '../../components/common/Card';
-import CustomButton from '../../components/common/Button';
 import Icon from 'react-native-vector-icons/Feather';
 import LinearGradient from 'react-native-linear-gradient';
-import LottieView from 'lottie-react-native';
 import { useUser } from '../../context/UserContext';
 import { useNavigation } from '@react-navigation/native';
+import { ordersAPI, shiftsAPI } from '../../services/api';
+import type { Order } from '../../services/mockData';
 
-const { width, height } = Dimensions.get('window');
+function formatOrderTime(createdAt?: string): string {
+  if (!createdAt) return '';
+  try {
+    return new Date(createdAt).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  } catch {
+    return '';
+  }
+}
+
+function mapLineItems(items: unknown[] | undefined): string[] {
+  if (!items || !Array.isArray(items)) return [];
+  return items.map((it: any) => {
+    if (typeof it === 'string') return it;
+    const name = it?.name || 'Item';
+    const qty = it?.quantity ?? 1;
+    return `${name} x${qty}`;
+  });
+}
+
+function mapApiToOrder(o: any): Order {
+  const mongoId = String(o.id ?? o._id ?? '');
+  const displayId = o.orderId != null ? String(o.orderId) : mongoId;
+  const cust = o.customerId;
+  const customerId =
+    cust && typeof cust === 'object' && cust.id != null
+      ? String(cust.id)
+      : cust != null
+        ? String(cust)
+        : '';
+  return {
+    _id: mongoId,
+    id: displayId,
+    customer: o.customerName || 'Customer',
+    customerId,
+    pickup: o.pickup || '',
+    dropoff: o.dropoff || '',
+    price: o.total != null ? String(o.total) : '0',
+    time: formatOrderTime(o.createdAt),
+    status: (o.status || 'pending') as Order['status'],
+    area: o.area || '',
+    items: mapLineItems(o.items),
+    total: typeof o.total === 'number' ? o.total : undefined,
+  };
+}
+
+function statusDisplay(status: string): string {
+  switch (status) {
+    case 'pending':
+      return 'Pending';
+    case 'accepted':
+      return 'Accepted';
+    case 'processing':
+      return 'Processing';
+    case 'picked':
+      return 'Picked up';
+    case 'delivered':
+      return 'Delivered';
+    case 'cancelled':
+      return 'Cancelled';
+    default:
+      return status;
+  }
+}
+
+function statusColor(status: string): string {
+  switch (status) {
+    case 'delivered':
+      return '#76a16aff';
+    case 'accepted':
+    case 'processing':
+    case 'picked':
+      return '#FFA500';
+    case 'pending':
+      return '#FF6B6B';
+    default:
+      return COLORS.gray;
+  }
+}
+
+function statusIcon(status: string): string {
+  switch (status) {
+    case 'delivered':
+      return 'check-circle';
+    case 'accepted':
+    case 'processing':
+    case 'picked':
+      return 'clock';
+    case 'pending':
+      return 'loader';
+    default:
+      return 'circle';
+  }
+}
 
 const DashboardScreen = () => {
   const navigation = useNavigation<any>();
-  const { isShiftActive, toggleShift, lastUpdatedAt, setLastUpdatedAt } = useUser();
+  const { isShiftActive, toggleShift, lastUpdatedAt, setLastUpdatedAt, refreshShiftFromServer } = useUser();
   const [refreshing, setRefreshing] = React.useState(false);
+  const [orderStats, setOrderStats] = React.useState({
+    totalValue: '—',
+    activeValue: '—',
+    deliveredValue: '—',
+  });
+  const [recentOrders, setRecentOrders] = React.useState<Order[]>([]);
+  const [shiftEarnings, setShiftEarnings] = React.useState<string>('—');
   
   // Animation values
   const fadeAnim = useRef(new Animated.Value(0)).current;
@@ -35,19 +131,47 @@ const DashboardScreen = () => {
   const rotateAnim = useRef(new Animated.Value(0)).current;
   const pulseAnim = useRef(new Animated.Value(1)).current;
   
-  // Stats data with animations - using theme colors
-  const stats = [
-    { label: 'Total Orders', value: '124', icon: 'package', color: COLORS.primary, gradient: GRADIENTS.primary },
-    { label: 'Active Orders', value: '3', icon: 'truck', color: COLORS.warning, gradient: ['#FFB917', '#FFB917'] },
-    { label: 'Delivered', value: '118', icon: 'check-circle', color: '#1A2E35', gradient: ['#f5bc90ff', '#fcc9a2ff'] },
+  const statCards = [
+    { label: 'Total (mine)', value: orderStats.totalValue, icon: 'package', color: COLORS.primary, gradient: GRADIENTS.primary },
+    { label: 'Active', value: orderStats.activeValue, icon: 'truck', color: COLORS.warning, gradient: ['#FFB917', '#FFB917'] },
+    { label: 'Delivered', value: orderStats.deliveredValue, icon: 'check-circle', color: '#1A2E35', gradient: ['#f5bc90ff', '#fcc9a2ff'] },
   ];
 
-  // Recent orders data
-  const recentOrders = [
-    { id: '12345', time: '5 mins ago', status: 'Delivered', location: 'G-10/4, Islamabad', amount: 'Rs. 450', customer: 'John Doe' },
-    { id: '12346', time: '15 mins ago', status: 'In Progress', location: 'F-7/2, Islamabad', amount: 'Rs. 680', customer: 'Sarah Smith' },
-    { id: '12347', time: '25 mins ago', status: 'Pending', location: 'E-11/3, Islamabad', amount: 'Rs. 320', customer: 'Mike Johnson' },
-  ];
+  const loadDashboard = useCallback(async () => {
+    try {
+      await refreshShiftFromServer();
+      const shiftRes = await shiftsAPI.getCurrent();
+      if (shiftRes?.data?.earnings != null) {
+        setShiftEarnings(`Rs. ${Number(shiftRes.data.earnings).toFixed(0)}`);
+      } else {
+        setShiftEarnings('Rs. 0');
+      }
+    } catch {
+      setShiftEarnings('—');
+    }
+
+    try {
+      const res = await ordersAPI.getMyOrders({ limit: 50, status: 'all' });
+      if (res.success && Array.isArray(res.data)) {
+        const list = res.data;
+        const active = list.filter((o: any) => ['accepted', 'processing', 'picked'].includes(o.status)).length;
+        const delivered = list.filter((o: any) => o.status === 'delivered').length;
+        setOrderStats({
+          totalValue: String(list.length),
+          activeValue: String(active),
+          deliveredValue: String(delivered),
+        });
+        setRecentOrders(list.slice(0, 5).map(mapApiToOrder));
+      }
+    } catch {
+      setOrderStats({ totalValue: '—', activeValue: '—', deliveredValue: '—' });
+      setRecentOrders([]);
+    }
+  }, [refreshShiftFromServer]);
+
+  useEffect(() => {
+    loadDashboard();
+  }, [loadDashboard]);
 
   useEffect(() => {
     // Entrance animations
@@ -91,8 +215,7 @@ const DashboardScreen = () => {
     ).start();
   };
 
-  const handleShiftToggle = () => {
-    // Rotate animation for shift button
+  const handleShiftToggle = async () => {
     Animated.sequence([
       Animated.timing(rotateAnim, {
         toValue: 1,
@@ -106,38 +229,16 @@ const DashboardScreen = () => {
       }),
     ]).start();
 
-    toggleShift();
+    await toggleShift();
+    await loadDashboard();
   };
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await new Promise(resolve => setTimeout(resolve, 1000));
+    await loadDashboard();
     const now = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     setLastUpdatedAt(now);
     setRefreshing(false);
-  };
-
-  const rotateInterpolate = rotateAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: ['0deg', '360deg'],
-  });
-
-  const getStatusColor = (status) => {
-    switch(status) {
-      case 'Delivered': return '#76a16aff';
-      case 'In Progress': return '#FFA500';
-      case 'Pending': return '#FF6B6B';
-      default: return COLORS.gray;
-    }
-  };
-
-  const getStatusIcon = (status) => {
-    switch(status) {
-      case 'Delivered': return 'check-circle';
-      case 'In Progress': return 'clock';
-      case 'Pending': return 'loader';
-      default: return 'circle';
-    }
   };
 
   return (
@@ -223,13 +324,13 @@ const DashboardScreen = () => {
           )}
         </View>
         <View style={styles.statsGrid}>
-          {stats.map((stat, index) => (
+          {statCards.map((stat, index) => (
             <Animated.View
               key={index}
               style={{
                 opacity: fadeAnim,
                 transform: [{ translateY: slideAnim }],
-                animationDelay: `${index * 100}ms`,
+    
                 width: '31%',
               }}
             >
@@ -262,11 +363,11 @@ const DashboardScreen = () => {
             style={styles.earningCard}
           >
             <View>
-              <Text style={styles.earningLabel}>Today's Earnings</Text>
-              <Text style={styles.earningValue}>Rs. 2,450.00</Text>
+              <Text style={styles.earningLabel}>This shift (earnings)</Text>
+              <Text style={styles.earningValue}>{shiftEarnings}</Text>
               <View style={styles.earningTrend}>
-                <Icon name="trending-up" size={14} color="#4CD964" />
-                <Text style={styles.earningTrendText}>+12% from yesterday</Text>
+                <Icon name="info" size={14} color="#4CD964" />
+                <Text style={styles.earningTrendText}>From your active shift on the server</Text>
               </View>
             </View>
             <View style={styles.earningIconContainer}>
@@ -283,9 +384,9 @@ const DashboardScreen = () => {
         {/* Recent Orders Section */}
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>Recent Orders</Text>
-          <TouchableOpacity 
+          <TouchableOpacity
             style={styles.seeAllButton}
-            onPress={() => navigation.navigate('Main', { screen: 'OrdersTab' })}
+            onPress={() => navigation.navigate('OrdersTab', { screen: 'Orders' })}
           >
             <Text style={styles.seeAll}>See All</Text>
             <Icon name="arrow-right" size={16} color={COLORS.primary} />
@@ -294,13 +395,21 @@ const DashboardScreen = () => {
         
         {recentOrders.map((order, index) => (
           <Animated.View
-            key={order.id}
+            key={order._id}
             style={{
               opacity: fadeAnim,
               transform: [{ translateX: Animated.multiply(slideAnim, new Animated.Value(index % 2 === 0 ? 1 : -1)) }],
             }}
           >
-            <TouchableOpacity activeOpacity={0.7}>
+            <TouchableOpacity
+              activeOpacity={0.7}
+              onPress={() =>
+                navigation.navigate('OrdersTab', {
+                  screen: 'OrderDetails',
+                  params: { order },
+                })
+              }
+            >
               <LinearGradient
                 colors={GRADIENTS.card}
                 style={styles.orderCard}
@@ -310,10 +419,10 @@ const DashboardScreen = () => {
                     <Text style={styles.orderId}>Order #{order.id}</Text>
                     <Text style={styles.orderTime}>{order.time}</Text>
                   </View>
-                  <View style={[styles.statusBadge, { backgroundColor: getStatusColor(order.status) + '20' }]}>
-                    <Icon name={getStatusIcon(order.status)} size={12} color={getStatusColor(order.status)} />
-                    <Text style={[styles.statusText, { color: getStatusColor(order.status) }]}>
-                      {order.status}
+                  <View style={[styles.statusBadge, { backgroundColor: statusColor(order.status) + '20' }]}>
+                    <Icon name={statusIcon(order.status)} size={12} color={statusColor(order.status)} />
+                    <Text style={[styles.statusText, { color: statusColor(order.status) }]}>
+                      {statusDisplay(order.status)}
                     </Text>
                   </View>
                 </View>
@@ -324,17 +433,21 @@ const DashboardScreen = () => {
                   </View>
                   <View style={styles.detailRow}>
                     <Icon name="map-pin" size={14} color={COLORS.text.secondary} />
-                    <Text style={styles.detailText} numberOfLines={1}>{order.location}</Text>
+                    <Text style={styles.detailText} numberOfLines={1}>
+                      {order.dropoff}
+                    </Text>
                   </View>
                 </View>
                 <View style={styles.orderFooter}>
-                  <Text style={styles.orderAmount}>{order.amount}</Text>
-                  <TouchableOpacity 
+                  <Text style={styles.orderAmount}>Rs. {order.price}</Text>
+                  <TouchableOpacity
                     style={styles.trackButton}
-                    onPress={() => navigation.navigate('Main', { 
-                      screen: 'OrdersTab',
-                      params: { screen: 'OrderDetails', params: { order } }
-                    })}
+                    onPress={() =>
+                      navigation.navigate('OrdersTab', {
+                        screen: 'OrderDetails',
+                        params: { order },
+                      })
+                    }
                   >
                     <Text style={styles.trackButtonText}>Track Order</Text>
                     <Icon name="chevron-right" size={14} color={COLORS.primary} />

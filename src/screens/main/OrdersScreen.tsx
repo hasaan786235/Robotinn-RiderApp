@@ -1,92 +1,161 @@
-import React, { useMemo, useState, useRef } from 'react';
+import React, { useState, useCallback } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   FlatList,
   TouchableOpacity,
+  ActivityIndicator,
+  RefreshControl,
 } from 'react-native';
 import { COLORS, SPACING } from '../../theme';
 import CustomHeader from '../../components/common/Header';
 import CustomCard from '../../components/common/Card';
 import Icon from 'react-native-vector-icons/Feather';
 import { useUser } from '../../context/UserContext';
-import { Order, MOCK_ORDERS } from '../../services/mockData';
+import { Order } from '../../services/mockData';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
+import { ordersAPI } from '../../services/api';
+
+type TabKey = 'available' | 'mine';
+
+function formatOrderTime(createdAt?: string): string {
+  if (!createdAt) return '';
+  try {
+    const d = new Date(createdAt);
+    return d.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  } catch {
+    return '';
+  }
+}
+
+function mapLineItems(items: unknown[] | undefined): string[] {
+  if (!items || !Array.isArray(items)) return [];
+  return items.map((it: any) => {
+    if (typeof it === 'string') return it;
+    const name = it?.name || 'Item';
+    const qty = it?.quantity ?? 1;
+    return `${name} x${qty}`;
+  });
+}
+
+function mapApiOrder(o: any): Order {
+  const mongoId = String(o.id ?? o._id ?? '');
+  const displayId = o.orderId != null ? String(o.orderId) : mongoId;
+  const cust = o.customerId;
+  const customerId =
+    cust && typeof cust === 'object' && cust.id != null
+      ? String(cust.id)
+      : cust && typeof cust === 'string'
+        ? cust
+        : '';
+
+  return {
+    _id: mongoId,
+    id: displayId,
+    customer: o.customerName || 'Customer',
+    customerId,
+    pickup: o.pickup || '',
+    dropoff: o.dropoff || '',
+    price: o.total != null ? String(o.total) : '0',
+    time: formatOrderTime(o.createdAt),
+    status: (o.status || 'pending') as Order['status'],
+    area: o.area || '',
+    items: mapLineItems(o.items),
+    total: typeof o.total === 'number' ? o.total : undefined,
+    bill: o.bill,
+  };
+}
 
 const OrdersScreen = () => {
   const navigation = useNavigation<any>();
-  const { rider, isShiftActive } = useUser();
-  const ordersRef = useRef<Order[]>(MOCK_ORDERS);
-  const [orders, setOrders] = useState<Order[]>(MOCK_ORDERS);
-  const isFirstRender = useRef(true);
+  const { isShiftActive } = useUser();
+  const [tab, setTab] = useState<TabKey>('available');
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
 
-  // Sync ref with state
-  const updateOrders = (newOrders: Order[]) => {
-    ordersRef.current = newOrders;
-    setOrders(newOrders);
-  };
+  const loadOrders = useCallback(async () => {
+    setLoading(true);
+    try {
+      if (tab === 'available') {
+        if (!isShiftActive) {
+          setOrders([]);
+          return;
+        }
+        const res = await ordersAPI.getAvailable({ limit: 50 });
+        if (res.success && Array.isArray(res.data)) {
+          setOrders(res.data.map(mapApiOrder));
+        } else {
+          setOrders([]);
+        }
+      } else {
+        const res = await ordersAPI.getMyOrders({ limit: 50, status: 'all' });
+        if (res.success && Array.isArray(res.data)) {
+          setOrders(res.data.map(mapApiOrder));
+        } else {
+          setOrders([]);
+        }
+      }
+    } catch (err: any) {
+      console.log('Error fetching orders:', err?.message || err);
+      setOrders([]);
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, [tab, isShiftActive]);
 
   useFocusEffect(
-    React.useCallback(() => {
-      // Skip first render
-      if (isFirstRender.current) {
-        isFirstRender.current = false;
-        setOrders([...ordersRef.current]);
-        return;
-      }
-
-      // Check if we're coming from OrderDetails (not a fresh navigation)
-      const state = navigation.getState();
-      const parentState = state?.routes?.find((r: any) => r.name === 'Main');
-      const ordersState = parentState?.state;
-      
-      // If OrdersStack has more than just Orders screen, reset to Orders
-      if (ordersState?.index > 0) {
-        navigation.reset({
-          index: 0,
-          routes: [{ name: 'Orders' }],
-        });
-      }
-      
-      // Reset orders from ref when screen comes into focus
-      setOrders([...ordersRef.current]);
-    }, [navigation])
+    useCallback(() => {
+      loadOrders();
+    }, [loadOrders])
   );
 
-  const filteredOrders = useMemo(() => {
-    if (rider?.area) {
-      // Check if order area matches or is contained in rider's area
-      return orders.filter(o => 
-        rider.area?.includes(o.area) || o.area === rider.area
-      );
-    }
-    return orders;
-  }, [orders, rider?.area]);
+  const onRefresh = () => {
+    setRefreshing(true);
+    loadOrders();
+  };
 
   const handleOrderPress = (order: Order) => {
-    navigation.navigate('OrderDetails', { order, orders: ordersRef.current, setOrders: updateOrders });
+    navigation.navigate('OrderDetails', { order });
   };
 
   const getStatusColor = (status: string) => {
     switch (status) {
-      case 'new': return COLORS.warning;
-      case 'pending': return COLORS.info;
-      case 'accepted': return COLORS.primary;
-      case 'processing': return COLORS.primary;
-      case 'completed': return COLORS.success;
-      default: return COLORS.gray;
+      case 'pending':
+        return COLORS.warning;
+      case 'accepted':
+        return COLORS.primary;
+      case 'processing':
+        return COLORS.info;
+      case 'picked':
+        return COLORS.secondary;
+      case 'delivered':
+        return COLORS.success;
+      case 'cancelled':
+        return COLORS.error;
+      default:
+        return COLORS.gray;
     }
   };
 
   const getStatusText = (status: string) => {
     switch (status) {
-      case 'new': return 'New Request';
-      case 'pending': return 'Pending';
-      case 'accepted': return 'Accepted';
-      case 'processing': return 'Processing';
-      case 'completed': return 'Completed';
-      default: return status;
+      case 'pending':
+        return tab === 'available' ? 'New' : 'Pending';
+      case 'accepted':
+        return 'Accepted';
+      case 'processing':
+        return 'Processing';
+      case 'picked':
+        return 'Picked up';
+      case 'delivered':
+        return 'Delivered';
+      case 'cancelled':
+        return 'Cancelled';
+      default:
+        return status;
     }
   };
 
@@ -98,14 +167,8 @@ const OrdersScreen = () => {
             <Text style={styles.customerName}>{item.customer}</Text>
             <Text style={styles.orderType}>Order #{item.id}</Text>
           </View>
-          <View style={[
-            styles.statusBadge,
-            { backgroundColor: getStatusColor(item.status) + '20' }
-          ]}>
-            <Text style={[
-              styles.statusText,
-              { color: getStatusColor(item.status) }
-            ]}>
+          <View style={[styles.statusBadge, { backgroundColor: getStatusColor(item.status) + '20' }]}>
+            <Text style={[styles.statusText, { color: getStatusColor(item.status) }]}>
               {getStatusText(item.status)}
             </Text>
           </View>
@@ -114,35 +177,41 @@ const OrdersScreen = () => {
         <View style={styles.locationContainer}>
           <View style={styles.locationRow}>
             <View style={[styles.dot, { backgroundColor: COLORS.primary }]} />
-            <Text style={styles.locationText} numberOfLines={1}>Pickup: {item.pickup}</Text>
+            <Text style={styles.locationText} numberOfLines={1}>
+              Pickup: {item.pickup}
+            </Text>
           </View>
           <View style={styles.verticalLine} />
           <View style={styles.locationRow}>
             <View style={[styles.dot, { backgroundColor: COLORS.secondary }]} />
-            <Text style={styles.locationText} numberOfLines={1}>Dropoff: {item.dropoff}</Text>
+            <Text style={styles.locationText} numberOfLines={1}>
+              Dropoff: {item.dropoff}
+            </Text>
           </View>
         </View>
 
-        {item.items && (
+        {item.area ? (
+          <Text style={styles.areaText}>
+            <Icon name="map" size={12} color={COLORS.gray} /> {item.area}
+          </Text>
+        ) : null}
+
+        {item.items && item.items.length > 0 ? (
           <View style={styles.itemsContainer}>
             <Text style={styles.itemsLabel}>Items:</Text>
             <Text style={styles.itemsText}>{item.items.join(', ')}</Text>
           </View>
-        )}
+        ) : null}
 
         <View style={styles.detailsRow}>
           <View style={styles.detailItem}>
             <Icon name="clock" size={14} color={COLORS.gray} />
             <Text style={styles.detailText}>{item.time}</Text>
           </View>
+          <Text style={styles.totalText}>Rs. {item.price}</Text>
         </View>
 
-        {/* View Details Button */}
-        <TouchableOpacity 
-          style={styles.viewDetailsButton}
-          onPress={() => handleOrderPress(item)}
-          activeOpacity={0.8}
-        >
+        <TouchableOpacity style={styles.viewDetailsButton} onPress={() => handleOrderPress(item)} activeOpacity={0.8}>
           <Icon name="eye" size={16} color={COLORS.primary} />
           <Text style={styles.viewDetailsText}>View Details</Text>
         </TouchableOpacity>
@@ -154,36 +223,55 @@ const OrdersScreen = () => {
     <View style={styles.container}>
       <CustomHeader showProfile showLogo rightIcon="bell" showAvatar />
 
-      {!isShiftActive && (
+      {!isShiftActive && tab === 'available' && (
         <View style={styles.shiftBanner}>
           <Icon name="alert-circle" size={16} color={COLORS.warning} />
           <Text style={styles.shiftBannerText}>
-            Turn on your shift from Dashboard to receive new orders.
+            Turn on your shift from the Dashboard to see new orders in your assigned area.
           </Text>
         </View>
       )}
 
-      <FlatList
-        data={filteredOrders}
-        keyExtractor={(item) => item.id}
-        renderItem={renderOrderItem}
-        contentContainerStyle={[
-          styles.listContent,
-          filteredOrders.length === 0 && styles.emptyList
-        ]}
-        showsVerticalScrollIndicator={false}
-        ListEmptyComponent={
-          <View style={styles.noOrdersContainer}>
-            <Icon name="inbox" size={48} color={COLORS.gray} />
-            <Text style={styles.noOrdersText}>No orders found</Text>
-            <Text style={styles.noOrdersSubtext}>
-              {rider?.area 
-                ? `No orders available in ${rider.area}` 
-                : 'No orders available'}
-            </Text>
-          </View>
-        }
-      />
+      <View style={styles.tabs}>
+        <TouchableOpacity
+          style={[styles.tab, tab === 'available' && styles.tabActive]}
+          onPress={() => setTab('available')}
+        >
+          <Text style={[styles.tabText, tab === 'available' && styles.tabTextActive]}>New in area</Text>
+        </TouchableOpacity>
+        <TouchableOpacity style={[styles.tab, tab === 'mine' && styles.tabActive]} onPress={() => setTab('mine')}>
+          <Text style={[styles.tabText, tab === 'mine' && styles.tabTextActive]}>My deliveries</Text>
+        </TouchableOpacity>
+      </View>
+
+      {loading && !refreshing ? (
+        <View style={styles.loadingContainer}>
+          <ActivityIndicator size="large" color={COLORS.primary} />
+          <Text style={styles.loadingText}>Loading orders...</Text>
+        </View>
+      ) : (
+        <FlatList
+          data={orders}
+          keyExtractor={item => item._id + item.id}
+          renderItem={renderOrderItem}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={COLORS.primary} />}
+          contentContainerStyle={[styles.listContent, orders.length === 0 && styles.emptyList]}
+          showsVerticalScrollIndicator={false}
+          ListEmptyComponent={
+            <View style={styles.noOrdersContainer}>
+              <Icon name="inbox" size={48} color={COLORS.gray} />
+              <Text style={styles.noOrdersText}>No orders found</Text>
+              <Text style={styles.noOrdersSubtext}>
+                {tab === 'available'
+                  ? isShiftActive
+                    ? 'No open orders in your area right now.'
+                    : 'Start your shift on the Dashboard.'
+                  : 'You have no assigned orders yet.'}
+              </Text>
+            </View>
+          }
+        />
+      )}
     </View>
   );
 };
@@ -192,6 +280,38 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: COLORS.background,
+  },
+  tabs: {
+    flexDirection: 'row',
+    marginHorizontal: SPACING.padding,
+    marginBottom: SPACING.s,
+    backgroundColor: '#EEF1F6',
+    borderRadius: 12,
+    padding: 4,
+  },
+  tab: {
+    flex: 1,
+    paddingVertical: 10,
+    borderRadius: 10,
+    alignItems: 'center',
+  },
+  tabActive: {
+    backgroundColor: COLORS.white,
+    ...{
+      shadowColor: '#000',
+      shadowOffset: { width: 0, height: 1 },
+      shadowOpacity: 0.08,
+      shadowRadius: 2,
+      elevation: 2,
+    },
+  },
+  tabText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: COLORS.text.secondary,
+  },
+  tabTextActive: {
+    color: COLORS.primary,
   },
   listContent: {
     padding: SPACING.padding,
@@ -206,7 +326,7 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    paddingTop: 100,
+    paddingTop: 80,
   },
   noOrdersText: {
     fontSize: 18,
@@ -218,6 +338,8 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: COLORS.text.secondary,
     marginTop: 8,
+    textAlign: 'center',
+    paddingHorizontal: 24,
   },
   shiftBanner: {
     marginHorizontal: SPACING.padding,
@@ -234,6 +356,17 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: COLORS.text.secondary,
     flex: 1,
+  },
+  loadingContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingVertical: 40,
+  },
+  loadingText: {
+    marginTop: 12,
+    fontSize: 16,
+    color: COLORS.text.secondary,
   },
   orderCard: {
     marginBottom: 20,
@@ -268,7 +401,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   locationContainer: {
-    marginBottom: 20,
+    marginBottom: 12,
   },
   locationRow: {
     flexDirection: 'row',
@@ -293,23 +426,34 @@ const styles = StyleSheet.create({
     marginLeft: 4.5,
     marginVertical: 4,
   },
+  areaText: {
+    fontSize: 12,
+    color: COLORS.text.secondary,
+    marginBottom: 12,
+  },
   detailsRow: {
     flexDirection: 'row',
-    marginBottom: 20,
+    marginBottom: 16,
     backgroundColor: '#F9FAFB',
     padding: 12,
     borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'space-between',
   },
   detailItem: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginRight: 25,
   },
   detailText: {
     fontSize: 13,
     color: COLORS.text.secondary,
     fontWeight: '600',
     marginLeft: 6,
+  },
+  totalText: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: COLORS.primary,
   },
   itemsContainer: {
     marginBottom: 12,
