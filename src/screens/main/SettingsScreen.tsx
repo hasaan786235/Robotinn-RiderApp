@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Switch, Alert } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { COLORS, SPACING } from '../../theme';
@@ -6,6 +6,11 @@ import CustomHeader from '../../components/common/Header';
 import CustomCard from '../../components/common/Card';
 import Icon from 'react-native-vector-icons/Feather';
 import { useUser } from '../../context/UserContext';
+import {
+  getLocationSharingEnabled,
+  setLocationSharingEnabled,
+} from '../../services/locationTracker';
+import { showLocationPermissionAlert } from '../../utils/location';
 
 const SettingsScreen = () => {
   const navigation = useNavigation<any>();
@@ -15,6 +20,36 @@ const SettingsScreen = () => {
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [vibrationEnabled, setVibrationEnabled] = useState(true);
   const [locationEnabled, setLocationEnabled] = useState(true);
+  const [locationBusy, setLocationBusy] = useState(false);
+
+  useEffect(() => {
+    getLocationSharingEnabled().then(setLocationEnabled);
+  }, []);
+
+  const handleLocationToggle = async (value: boolean) => {
+    if (locationBusy) return;
+    setLocationBusy(true);
+    try {
+      if (value) {
+        const ok = await setLocationSharingEnabled(true);
+        if (!ok) {
+          setLocationEnabled(false);
+          showLocationPermissionAlert();
+          return;
+        }
+        setLocationEnabled(true);
+        Alert.alert(
+          'Live location on',
+          'Your location will be shared with customers while you have active deliveries.'
+        );
+      } else {
+        await setLocationSharingEnabled(false);
+        setLocationEnabled(false);
+      }
+    } finally {
+      setLocationBusy(false);
+    }
+  };
 
   const settingsSections = [
     {
@@ -77,12 +112,14 @@ const SettingsScreen = () => {
       items: [
         { 
           icon: 'map', 
-          label: 'Location Services', 
-          sublabel: 'Required for delivery navigation',
+          label: 'Live location sharing', 
+          sublabel: locationEnabled
+            ? 'Customers can see your position on active orders'
+            : 'Off — enable to share live delivery location',
           color: COLORS.info,
           hasSwitch: true,
           value: locationEnabled,
-          onValueChange: setLocationEnabled,
+          onValueChange: handleLocationToggle,
         },
       ],
     },

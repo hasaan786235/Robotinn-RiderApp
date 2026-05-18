@@ -15,6 +15,12 @@ import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
 import { OrdersStackParamList } from '../../navigation/MainTabNavigator';
 import { Order } from '../../services/mockData';
 import { ordersAPI, openCustomerChat } from '../../services/api';
+import EtaModal from '../../components/order/EtaModal';
+import {
+  startLocationTracking,
+  stopLocationTracking,
+  shouldTrackOrderStatus,
+} from '../../services/locationTracker';
 
 type OrderDetailsRouteProp = RouteProp<OrdersStackParamList, 'OrderDetails'>;
 
@@ -71,6 +77,7 @@ const OrderDetailsScreen: React.FC = () => {
   const [currentOrder, setCurrentOrder] = useState<Order>(initial);
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
+  const [etaModalVisible, setEtaModalVisible] = useState(false);
 
   const loadOrder = useCallback(async () => {
     if (!initial._id) {
@@ -93,6 +100,18 @@ const OrderDetailsScreen: React.FC = () => {
   useEffect(() => {
     loadOrder();
   }, [loadOrder]);
+
+  useEffect(() => {
+    if (shouldTrackOrderStatus(currentOrder.status)) {
+      startLocationTracking(currentOrder._id);
+    } else if (['delivered', 'cancelled'].includes(currentOrder.status)) {
+      stopLocationTracking(true);
+    }
+
+    return () => {
+      // Keep tracking if rider navigates away while order is still active
+    };
+  }, [currentOrder._id, currentOrder.status]);
 
   const runAction = async (fn: () => Promise<void>) => {
     setActionLoading(true);
@@ -127,9 +146,16 @@ const OrderDetailsScreen: React.FC = () => {
     });
   };
 
-  const handleAccept = () => {
+  const handleAcceptPress = () => {
+    setEtaModalVisible(true);
+  };
+
+  const handleEtaSubmit = (estimatedMinutes: number) => {
     runAction(async () => {
       await ordersAPI.accept(currentOrder._id);
+      await ordersAPI.updateStatus(currentOrder._id, 'processing', undefined, estimatedMinutes);
+      await startLocationTracking(currentOrder._id);
+
       const autoMessage = buildAcceptanceMessage(currentOrder);
       if (currentOrder.customerId) {
         try {
@@ -142,13 +168,19 @@ const OrderDetailsScreen: React.FC = () => {
           console.log('auto chat message', e);
         }
       }
-      Alert.alert('Order accepted', 'A confirmation message was sent to the customer.', [
-        {
-          text: 'Open chat',
-          onPress: () => navigateToCustomerChat(),
-        },
-        { text: 'OK', style: 'cancel' },
-      ]);
+
+      setEtaModalVisible(false);
+      Alert.alert(
+        'Order started',
+        `Customer can see your live location. Estimated arrival: ${estimatedMinutes} minutes.`,
+        [
+          {
+            text: 'Open chat',
+            onPress: () => navigateToCustomerChat(),
+          },
+          { text: 'OK', style: 'cancel' },
+        ]
+      );
     });
   };
 
@@ -183,6 +215,11 @@ const OrderDetailsScreen: React.FC = () => {
           }
           await runAction(async () => {
             await ordersAPI.updateStatus(currentOrder._id, next);
+            if (next === 'delivered' || next === 'cancelled') {
+              await stopLocationTracking(true);
+            } else if (shouldTrackOrderStatus(next)) {
+              await startLocationTracking(currentOrder._id);
+            }
           });
         },
       },
@@ -252,7 +289,7 @@ const OrderDetailsScreen: React.FC = () => {
     if (s === 'pending') {
       return (
         <View style={styles.actionButtonsContainer}>
-          <TouchableOpacity style={styles.acceptButton} onPress={handleAccept}>
+          <TouchableOpacity style={styles.acceptButton} onPress={handleAcceptPress}>
             <Icon name="check" size={20} color={COLORS.white} />
             <Text style={styles.acceptButtonText}>Accept order</Text>
           </TouchableOpacity>
@@ -352,6 +389,14 @@ const OrderDetailsScreen: React.FC = () => {
 
   return (
     <View style={styles.container}>
+      <EtaModal
+        visible={etaModalVisible}
+        loading={actionLoading}
+        onClose={() => {
+          if (!actionLoading) setEtaModalVisible(false);
+        }}
+        onSubmit={handleEtaSubmit}
+      />
       <View style={styles.header}>
         <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
           <Icon name="arrow-left" size={24} color={COLORS.white} />

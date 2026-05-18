@@ -122,6 +122,7 @@ const CustomHeader: React.FC<HeaderProps> = ({
 
   const displayName = username || rider?.name || 'Rider';
   const displayInitial = displayName.charAt(0).toUpperCase();
+  const avatarUri = profilePic || rider?.profilePic;
 
   return (
     <>
@@ -165,8 +166,8 @@ const CustomHeader: React.FC<HeaderProps> = ({
             <View style={styles.rightRow}>
               {showAvatar && (
                 <View style={styles.profilePicContainer}>
-                  {rider?.profilePic ? (
-                    <Image source={{ uri: rider.profilePic }} style={styles.profilePic} />
+                  {avatarUri ? (
+                    <Image source={{ uri: avatarUri }} style={styles.profilePic} />
                   ) : (
                     <LinearGradient
                       colors={['rgba(255,255,255,0.3)', 'rgba(255,255,255,0.15)']}
@@ -240,8 +241,8 @@ const CustomHeader: React.FC<HeaderProps> = ({
                   {/* Avatar — solid teal circle */}
                   <View style={styles.menuAvatarWrapper}>
                     <View style={styles.menuAvatarRing}>
-                      {rider?.profilePic ? (
-                        <Image source={{ uri: rider.profilePic }} style={styles.menuAvatarImage} />
+                      {avatarUri ? (
+                        <Image source={{ uri: avatarUri }} style={styles.menuAvatarImage} />
                       ) : (
                         <View style={styles.menuAvatarSolid}>
                           <Text style={styles.menuAvatarInitial}>{displayInitial}</Text>

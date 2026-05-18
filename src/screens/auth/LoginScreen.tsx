@@ -113,11 +113,13 @@ const LoginScreen = () => {
         });
         setAlertVisible(true);
       }
-    } catch (err) {
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error ? err.message : 'An error occurred. Please try again.';
       setAlertConfig({
-        title: 'Error',
-        message: 'An error occurred. Please try again.',
-        type: 'error'
+        title: 'Login Failed',
+        message,
+        type: 'error',
       });
       setAlertVisible(true);
     } finally {

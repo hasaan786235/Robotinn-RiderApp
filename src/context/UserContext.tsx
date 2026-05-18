@@ -31,7 +31,8 @@ export type AppNotification = {
 
 type UserContextValue = {
   rider: RiderInfo | null;
-  setRider: (info: RiderInfo) => Promise<void>;
+  /** Merges with saved rider info and persists to device storage. */
+  setRider: (info: Partial<RiderInfo>) => Promise<void>;
   isAuthenticated: boolean;
   isLoading: boolean;
   login: (email: string, password: string) => Promise<boolean>;
@@ -74,22 +75,65 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   useEffect(() => {
     (async () => {
+      const token = await getData(STORAGE_KEYS.AUTH_TOKEN);
       const authStatus = await getData(STORAGE_KEYS.IS_AUTHENTICATED);
-      if (authStatus === true) {
-        setIsAuthenticated(true);
-      }
 
-      const savedUser = await getData(STORAGE_KEYS.USER_INFO);
-      if (savedUser) setRiderState(savedUser);
+      if (token) {
+        try {
+          const me = await authAPI.getMe();
+          const userType = String(me?.data?.type || '').toLowerCase();
+          if (userType !== 'rider') {
+            await authAPI.logout();
+            setIsAuthenticated(false);
+            setRiderState(null);
+            await storeData(STORAGE_KEYS.IS_AUTHENTICATED, false);
+          } else {
+            setIsAuthenticated(true);
+            await storeData(STORAGE_KEYS.IS_AUTHENTICATED, true);
+            const savedUser = await getData(STORAGE_KEYS.USER_INFO);
+            if (savedUser) {
+              setRiderState(savedUser);
+            } else if (me.data) {
+              const d = me.data;
+              setRiderState({
+                id: d.id != null ? String(d.id) : undefined,
+                name: d.name || '',
+                email: d.email || '',
+                phone: d.phone,
+                area: d.area,
+                vehicle: d.vehicle,
+                profilePic: d.avatar,
+              });
+              await storeData(STORAGE_KEYS.USER_INFO, {
+                id: d.id != null ? String(d.id) : undefined,
+                name: d.name || '',
+                email: d.email || '',
+                phone: d.phone,
+                area: d.area,
+                vehicle: d.vehicle,
+                profilePic: d.avatar,
+              });
+            }
+            await refreshShiftFromServer();
+          }
+        } catch {
+          await authAPI.logout();
+          setIsAuthenticated(false);
+          setRiderState(null);
+          await storeData(STORAGE_KEYS.IS_AUTHENTICATED, false);
+        }
+      } else {
+        setIsAuthenticated(false);
+        if (authStatus === true) {
+          await storeData(STORAGE_KEYS.IS_AUTHENTICATED, false);
+        }
+        setRiderState(null);
+      }
 
       const savedShift = await getData(STORAGE_KEYS.SHIFT_STATUS);
       if (savedShift && typeof savedShift.active === 'boolean') {
         setIsShiftActive(savedShift.active);
         if (Array.isArray(savedShift.history)) setShiftHistory(savedShift.history);
-      }
-
-      if (authStatus === true) {
-        await refreshShiftFromServer();
       }
 
       const savedNotifications = await getData(STORAGE_KEYS.NOTIFICATIONS);
@@ -113,9 +157,20 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
     })();
   }, [refreshShiftFromServer]);
 
-  const setRider = async (info: RiderInfo) => {
-    setRiderState(info);
-    await storeData(STORAGE_KEYS.USER_INFO, info);
+  const setRider = async (info: Partial<RiderInfo>) => {
+    const stored = (await getData(STORAGE_KEYS.USER_INFO)) as RiderInfo | null;
+    const merged: RiderInfo = {
+      id: info.id ?? stored?.id,
+      name: info.name ?? stored?.name ?? '',
+      email: info.email ?? stored?.email ?? '',
+      phone: info.phone !== undefined ? info.phone : stored?.phone,
+      area: info.area !== undefined ? info.area : stored?.area,
+      vehicle: info.vehicle !== undefined ? info.vehicle : stored?.vehicle,
+      profilePic:
+        'profilePic' in info ? (info.profilePic || stored?.profilePic) : stored?.profilePic,
+    };
+    setRiderState(merged);
+    await storeData(STORAGE_KEYS.USER_INFO, merged);
   };
 
   const login = async (email: string, password: string): Promise<boolean> => {
@@ -123,6 +178,15 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const response = await authAPI.login(email, password);
 
       if (response.success && response.user) {
+        const userType = String(response.user.type || '').toLowerCase();
+        if (userType !== 'rider') {
+          await authAPI.logout();
+          throw new Error(
+            userType === 'customer'
+              ? 'This is a customer account. Please sign in using the RobotInn Customer app.'
+              : 'This account cannot be used in the rider app.'
+          );
+        }
         const userData = response.user;
         const mongoId = userData.id != null ? String(userData.id) : undefined;
         const riderInfo: RiderInfo = {
@@ -136,9 +200,6 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
         };
 
         await setRider(riderInfo);
-        if (mongoId) {
-          await storeData(STORAGE_KEYS.USER_INFO, { ...riderInfo, id: mongoId });
-        }
         await storeData(STORAGE_KEYS.IS_AUTHENTICATED, true);
         setIsAuthenticated(true);
         await refreshShiftFromServer();
@@ -147,7 +208,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return false;
     } catch (error) {
       console.log('Login error:', error);
-      return false;
+      throw error;
     }
   };
 

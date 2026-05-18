@@ -84,11 +84,12 @@ const ProfileScreen = () => {
     launchImageLibrary(
       {
         mediaType: 'photo',
-        includeBase64: false,
-        maxHeight: 400,
-        maxWidth: 400,
+        includeBase64: true,
+        maxHeight: 480,
+        maxWidth: 480,
+        quality: 0.8,
       },
-      (response: any) => {
+      async (response: any) => {
         if (response.didCancel) {
           return;
         }
@@ -97,9 +98,23 @@ const ProfileScreen = () => {
           return;
         }
         if (response.assets && response.assets.length > 0) {
-          const uri = response.assets[0].uri;
-          if (uri) {
-            setProfilePic(uri);
+          const asset = response.assets[0];
+          const uri = asset.uri;
+          if (!uri) {
+            return;
+          }
+          const mime = (asset.type as string) || 'image/jpeg';
+          let persistedUri = uri;
+          if (asset.base64) {
+            persistedUri = `data:${mime};base64,${asset.base64}`;
+          }
+          try {
+            setProfilePic(persistedUri);
+            await setRider({ profilePic: persistedUri });
+            Alert.alert('Saved', 'Your profile photo has been saved ');
+          } catch (e) {
+            console.error('save profile photo', e);
+            Alert.alert('Error', 'Could not save profile photo. Please try again.');
           }
         }
       }
@@ -112,6 +127,7 @@ const ProfileScreen = () => {
         showProfile
         showLogo
         username={name}
+        profilePic={profilePic}
         rightIcon="bell"
         rightIconBadge={0}
         showAvatar
