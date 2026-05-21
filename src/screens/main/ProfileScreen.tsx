@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Alert, TextInput, Image } from 'react-native';
-import { useNavigation, NavigationProp } from '@react-navigation/native';
+import { useNavigation, NavigationProp, useFocusEffect } from '@react-navigation/native';
 import { launchImageLibrary } from 'react-native-image-picker';
 import { COLORS, SPACING } from '../../theme';
 import CustomHeader from '../../components/common/Header';
@@ -17,6 +17,33 @@ const ProfileScreen = () => {
 
   const { rider, setRider, logout } = useUser();
   const [profilePic, setProfilePic] = useState<string | undefined>(rider?.profilePic);
+  const resetDoneRef = useRef(false);
+
+  // Reset stack only when coming back from nested screens
+  useFocusEffect(
+    React.useCallback(() => {
+      // Get the current route state
+      const state = (navigation as any).getState();
+      const routes = state?.routes || [];
+      
+      // If we have more than one route in the stack, we're on a nested screen
+      // So reset back to just the Profile screen
+      if (routes.length > 1 && !resetDoneRef.current) {
+        resetDoneRef.current = true;
+        setTimeout(() => {
+          navigation.reset({
+            index: 0,
+            routes: [{ name: 'Profile' }],
+          });
+        }, 0);
+      } else if (routes.length === 1) {
+        // We're on the main screen, allow resets again
+        resetDoneRef.current = false;
+      }
+      
+      return () => {};
+    }, [navigation])
+  );
 
   // Menu items from sidebar
   const menuItems = [

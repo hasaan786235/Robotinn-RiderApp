@@ -1,7 +1,25 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import { Alert } from 'react-native';
 import { getData, storeData, removeData, STORAGE_KEYS } from '../storage/asyncStorage';
-import { authAPI, shiftsAPI } from '../services/api';
+import { authAPI, shiftsAPI, notificationsAPI } from '../services/api';
+
+function formatTimeAgo(iso: string): string {
+  try {
+    const d = new Date(iso);
+    const now = new Date();
+    const diff = now.getTime() - d.getTime();
+    const minutes = Math.floor(diff / 60000);
+    const hours = Math.floor(diff / 3600000);
+    const days = Math.floor(diff / 86400000);
+    if (minutes < 1) return 'Just now';
+    if (minutes < 60) return `${minutes}m ago`;
+    if (hours < 24) return `${hours}h ago`;
+    if (days < 7) return `${days}d ago`;
+    return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
+  } catch {
+    return 'Recently';
+  }
+}
 
 export type RiderInfo = {
   id?: string;
@@ -47,6 +65,7 @@ type UserContextValue = {
   markNotificationRead: (id: string) => Promise<void>;
   lastUpdatedAt?: string;
   setLastUpdatedAt: (value: string) => void;
+  refreshNotifications: () => Promise<void>;
 };
 
 const UserContext = createContext<UserContextValue | undefined>(undefined);
@@ -70,6 +89,25 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await storeData(STORAGE_KEYS.SHIFT_STATUS, { active });
     } catch {
       // Keep local state if offline or session expired
+    }
+  }, []);
+
+  const refreshNotifications = useCallback(async () => {
+    try {
+      const res = await notificationsAPI.getAll({ limit: 100 });
+      if (res.success && Array.isArray(res.data)) {
+        const converted: AppNotification[] = res.data.map((n: any) => ({
+          id: String(n._id || n.id),
+          title: n.title || 'Notification',
+          body: n.message || '',
+          time: formatTimeAgo(n.createdAt),
+          read: !!n.read,
+        }));
+        setNotifications(converted);
+        await storeData(STORAGE_KEYS.NOTIFICATIONS, converted);
+      }
+    } catch (e) {
+      console.log('Failed to refresh notifications:', e);
     }
   }, []);
 
@@ -136,21 +174,30 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (Array.isArray(savedShift.history)) setShiftHistory(savedShift.history);
       }
 
+      // Load saved notifications from storage
       const savedNotifications = await getData(STORAGE_KEYS.NOTIFICATIONS);
       if (Array.isArray(savedNotifications) && savedNotifications.length > 0) {
         setNotifications(savedNotifications);
       } else {
-        const initial: AppNotification[] = [
-          {
-            id: '1',
-            title: 'Welcome to RobotInn Rider',
-            body: 'Start your shift from the dashboard to receive orders in your area.',
-            time: 'Just now',
-            read: false,
-          },
-        ];
-        setNotifications(initial);
-        await storeData(STORAGE_KEYS.NOTIFICATIONS, initial);
+        setNotifications([]);
+      }
+
+      // Try to fetch fresh notifications from backend
+      try {
+        const res = await notificationsAPI.getAll({ limit: 100 });
+        if (res.success && Array.isArray(res.data)) {
+          const converted: AppNotification[] = res.data.map((n: any) => ({
+            id: String(n._id || n.id),
+            title: n.title || 'Notification',
+            body: n.message || '',
+            time: formatTimeAgo(n.createdAt),
+            read: !!n.read,
+          }));
+          setNotifications(converted);
+          await storeData(STORAGE_KEYS.NOTIFICATIONS, converted);
+        }
+      } catch (e) {
+        console.log('Failed to load notifications on startup:', e);
       }
 
       setIsLoading(false);
@@ -268,6 +315,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
         markNotificationRead,
         lastUpdatedAt,
         setLastUpdatedAt,
+        refreshNotifications,
       }}
     >
       {children}

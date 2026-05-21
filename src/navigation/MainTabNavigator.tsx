@@ -202,6 +202,38 @@ function messagesTabListeners() {
   });
 }
 
+function profileTabListeners() {
+  return ({ navigation }: { navigation: { getState: () => { index: number; routes: Array<{ name: string; state?: { index: number; routes?: Array<{ name: string }> } }> }; dispatch: (action: unknown) => void } }) => {
+    const resetProfileNestedStack = () => {
+      const state = navigation.getState();
+      const profileRoute = state.routes.find(route => route.name === 'ProfileTab');
+      if (!profileRoute?.state || profileRoute.state.index === 0) return;
+
+      navigation.dispatch(
+        CommonActions.reset({
+          ...state,
+          routes: state.routes.map(route =>
+            route.name === 'ProfileTab'
+              ? {
+                  ...route,
+                  state: {
+                    routes: [{ name: 'Profile' }],
+                    index: 0,
+                  },
+                }
+              : route
+          ),
+        })
+      );
+    };
+
+    return {
+      blur: resetProfileNestedStack,
+      tabPress: resetProfileNestedStack,
+    };
+  };
+}
+
 const MainTabNavigator = () => {
   const insets = useSafeAreaInsets();
   
@@ -250,7 +282,12 @@ const MainTabNavigator = () => {
         options={{ tabBarLabel: 'Messages' }}
         listeners={messagesTabListeners()}
       />
-      <Tab.Screen name="ProfileTab" component={ProfileStackNavigator} options={{ tabBarLabel: 'Profile' }} />
+      <Tab.Screen
+        name="ProfileTab"
+        component={ProfileStackNavigator}
+        options={{ tabBarLabel: 'Profile' }}
+        listeners={profileTabListeners()}
+      />
     </Tab.Navigator>
   );
 };

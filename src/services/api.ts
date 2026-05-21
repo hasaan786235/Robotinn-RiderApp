@@ -2,8 +2,8 @@ import { getData, storeData, removeData, STORAGE_KEYS } from '../storage/asyncSt
 
 // Use 10.0.2.2 for Android emulator, localhost for iOS simulator
 // For physical device, use your computer's actual IP address (e.g., 192.168.1.x)
-// const BASE_URL = 'http://192.168.1.8:5050/api/v1';
-const BASE_URL = 'https://robot-inn-backend.vercel.app/api/v1';
+const BASE_URL = 'http://192.168.1.8:5050/api/v1';
+// const BASE_URL = 'https://robot-inn-backend.vercel.app/api/v1';
 
 const getAuthHeaders = async () => {
   const token = await getData(STORAGE_KEYS.AUTH_TOKEN);
@@ -23,13 +23,35 @@ const handleResponse = async (response: Response) => {
 
 // Auth APIs
 export const authAPI = {
-  register: async (userData: any) => {
-    const response = await fetch(`${BASE_URL}/auth/register`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(userData),
-    });
-    return handleResponse(response);
+  register: async (userData: any, files?: any) => {
+    if (files && Object.keys(files).length > 0) {
+      const formData = new FormData();
+      Object.keys(userData).forEach(key => {
+        formData.append(key, userData[key]);
+      });
+      Object.keys(files).forEach(key => {
+        if (files[key]) {
+          formData.append(key, {
+            uri: files[key].uri,
+            type: files[key].type || 'image/jpeg',
+            name: files[key].fileName || `${key}-${Date.now()}.jpg`
+          } as any);
+        }
+      });
+
+      const response = await fetch(`${BASE_URL}/auth/register`, {
+        method: 'POST',
+        body: formData,
+      });
+      return handleResponse(response);
+    } else {
+      const response = await fetch(`${BASE_URL}/auth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(userData),
+      });
+      return handleResponse(response);
+    }
   },
 
   login: async (email: string, password: string) => {

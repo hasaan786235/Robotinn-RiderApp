@@ -52,7 +52,7 @@ const CustomHeader: React.FC<HeaderProps> = ({
   showAvatar = true,
   transparent = false
 }) => {
-  const navigation = useNavigation();
+  const navigation = useNavigation<any>();
   const { rider, unreadCount, logout } = useUser();
 
   const [menuVisible, setMenuVisible] = useState(false);
@@ -165,7 +165,11 @@ const CustomHeader: React.FC<HeaderProps> = ({
           <View style={styles.rightContainer}>
             <View style={styles.rightRow}>
               {showAvatar && (
-                <View style={styles.profilePicContainer}>
+                <TouchableOpacity
+                  style={styles.profilePicContainer}
+                  onPress={() => navigation.navigate('Main', { screen: 'ProfileTab', params: { screen: 'Profile' } })}
+                  activeOpacity={0.7}
+                >
                   {avatarUri ? (
                     <Image source={{ uri: avatarUri }} style={styles.profilePic} />
                   ) : (
@@ -176,7 +180,7 @@ const CustomHeader: React.FC<HeaderProps> = ({
                       <Text style={styles.avatarInitial}>{displayInitial}</Text>
                     </LinearGradient>
                   )}
-                </View>
+                </TouchableOpacity>
               )}
 
               {rightIcon ? (
@@ -192,10 +196,17 @@ const CustomHeader: React.FC<HeaderProps> = ({
                   activeOpacity={0.7}
                 >
                   <Icon name={rightIcon} size={20} color="#fff" />
-                  {(rightIconBadge ?? (rightIcon === 'bell' ? unreadCount : 0)) > 0 && (
+                  {rightIcon === 'bell' && unreadCount > 0 && (
                     <View style={styles.badge}>
                       <Text style={styles.badgeText}>
-                        {rightIconBadge ?? (rightIcon === 'bell' ? unreadCount : 0)}
+                        {unreadCount}
+                      </Text>
+                    </View>
+                  )}
+                  {rightIcon !== 'bell' && (rightIconBadge ?? 0) > 0 && (
+                    <View style={styles.badge}>
+                      <Text style={styles.badgeText}>
+                        {rightIconBadge}
                       </Text>
                     </View>
                   )}
@@ -302,6 +313,7 @@ const CustomHeader: React.FC<HeaderProps> = ({
                       subtitle: 'Manage your profile details',
                       iconColor: '#2EC4B6',
                       iconBg: '#E8FAF8',
+                      badge: 0,
                     },
                     {
                       key: 'earnings',
@@ -310,6 +322,7 @@ const CustomHeader: React.FC<HeaderProps> = ({
                       subtitle: 'View your earnings and payouts',
                       iconColor: '#27AE60',
                       iconBg: '#E8F8EE',
+                      badge: 0,
                     },
                     {
                       key: 'shifts',
@@ -318,6 +331,7 @@ const CustomHeader: React.FC<HeaderProps> = ({
                       subtitle: 'View your past shift details',
                       iconColor: '#2D9CDB',
                       iconBg: '#E8F4FC',
+                      badge: 0,
                     },
                     {
                       key: 'notifications',
@@ -326,7 +340,7 @@ const CustomHeader: React.FC<HeaderProps> = ({
                       subtitle: 'View all notifications',
                       iconColor: '#F2994A',
                       iconBg: '#FEF3E8',
-      
+                      badge: unreadCount,
                     },
                   ].map(item => (
                     <TouchableOpacity

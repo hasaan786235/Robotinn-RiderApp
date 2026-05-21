@@ -16,17 +16,19 @@ interface CustomInputProps extends TextInputProps {
   containerStyle?: ViewStyle;
   inputStyle?: TextStyle;
   icon?: React.ReactNode;
+  rightIcon?: React.ReactNode;
 }
 
-const CustomInput: React.FC<CustomInputProps> = ({ 
-  label, 
-  error, 
-  containerStyle, 
+const CustomInput: React.FC<CustomInputProps> = ({
+  label,
+  error,
+  containerStyle,
   inputStyle,
   icon,
+  rightIcon,
   onFocus,
   onBlur,
-  ...props 
+  ...props
 }) => {
   const [isFocused, setIsFocused] = useState(false);
 
@@ -56,6 +58,7 @@ const CustomInput: React.FC<CustomInputProps> = ({
           onBlur={handleBlur}
           {...props}
         />
+        {rightIcon && <View style={styles.rightIconContainer}>{rightIcon}</View>}
       </View>
       {error && <Text style={styles.errorText}>{error}</Text>}
     </View>
@@ -108,6 +111,9 @@ const styles = StyleSheet.create({
   },
   iconContainer: {
     marginRight: SPACING.s,
+  },
+  rightIconContainer: {
+    marginLeft: SPACING.s,
   },
   errorText: {
     color: COLORS.error,

@@ -52,32 +52,32 @@ const SettingsScreen = () => {
   };
 
   const settingsSections = [
-    {
-      title: 'Account',
-      items: [
-        { 
-          icon: 'user', 
-          label: 'Edit Profile', 
-          sublabel: rider?.name || 'Update your details',
-          color: COLORS.primary,
-          onPress: () => navigation.navigate('Profile'),
-        },
-        { 
-          icon: 'map-pin', 
-          label: 'Working Area', 
-          sublabel: rider?.area || 'G-10, Islamabad',
-          color: COLORS.success,
+    // {
+    //   title: 'Account',
+    //   items: [
+    //     { 
+    //       icon: 'user', 
+    //       label: 'Edit Profile', 
+    //       sublabel: rider?.name || 'Update your details',
+    //       color: COLORS.primary,
+    //       onPress: () => navigation.navigate('Profile'),
+    //     },
+    //     { 
+    //       icon: 'map-pin', 
+    //       label: 'Working Area', 
+    //       sublabel: rider?.area || 'G-10, Islamabad',
+    //       color: COLORS.success,
           
-        },
-        { 
-          icon: 'truck', 
-          label: 'Vehicle', 
-          sublabel: rider?.vehicle || 'Bike - Honda CG 125',
-          color: COLORS.warning,
-          onPress: () => {},
-        },
-      ],
-    },
+    //     },
+    //     { 
+    //       icon: 'truck', 
+    //       label: 'Vehicle', 
+    //       sublabel: rider?.vehicle || 'Bike - Honda CG 125',
+    //       color: COLORS.warning,
+    //       onPress: () => {},
+    //     },
+    //   ],
+    // },
     {
       title: 'Notifications',
       items: [
@@ -161,8 +161,8 @@ const SettingsScreen = () => {
                       thumbColor={item.value ? item.color : '#F4F4F4'}
                     />
                   ) : (
-                    <Icon name="chevron-right" size={20} color={COLORS.gray} />
-                  )}
+                    // <Icon name="chevron-right" size={20} color={COLORS.gray} />
+                    null)}
                 </TouchableOpacity>
               ))}
             </CustomCard>

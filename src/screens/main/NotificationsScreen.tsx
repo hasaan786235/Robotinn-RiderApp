@@ -14,6 +14,7 @@ import { COLORS, SPACING } from '../../theme';
 import CustomHeader from '../../components/common/Header';
 import Icon from 'react-native-vector-icons/Feather';
 import { notificationsAPI } from '../../services/api';
+import { useUser } from '../../context/UserContext';
 
 type NotificationItem = {
   id: string;
@@ -75,6 +76,7 @@ function colorForType(type: string): string {
 }
 
 const NotificationsScreen = () => {
+  const { markNotificationRead, markAllNotificationsRead, refreshNotifications } = useUser();
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
@@ -85,7 +87,7 @@ const NotificationsScreen = () => {
       if (res.success && Array.isArray(res.data)) {
         setNotifications(
           res.data.map((n: any) => ({
-            id: String(n.id),
+            id: String(n._id || n.id),
             title: n.title || 'Notification',
             body: n.message || '',
             time: formatTimeAgo(n.createdAt),
@@ -112,12 +114,14 @@ const NotificationsScreen = () => {
   const onRefresh = async () => {
     setRefreshing(true);
     await loadNotifications();
+    await refreshNotifications();
     setRefreshing(false);
   };
 
   const markAsRead = async (id: string) => {
     try {
       await notificationsAPI.markAsRead(id);
+      await markNotificationRead(id);
       setNotifications(prev =>
         prev.map(n => (n.id === id ? { ...n, read: true } : n))
       );
@@ -129,6 +133,7 @@ const NotificationsScreen = () => {
   const markAllAsRead = async () => {
     try {
       await notificationsAPI.markAllAsRead();
+      await markAllNotificationsRead();
       setNotifications(prev => prev.map(n => ({ ...n, read: true })));
     } catch (e) {
       console.log('mark all read', e);

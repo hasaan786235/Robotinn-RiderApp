@@ -23,12 +23,14 @@ type ShiftRow = {
   durationFormatted: string;
   ordersCompleted: number;
   earnings: number;
+  isActive?: boolean;
 };
 
 const ShiftHistoryScreen = () => {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [shifts, setShifts] = useState<ShiftRow[]>([]);
+  const [currentShift, setCurrentShift] = useState<ShiftRow | null>(null);
   const [summary, setSummary] = useState({
     totalShifts: 0,
     totalDuration: 0,
@@ -56,11 +58,36 @@ const ShiftHistoryScreen = () => {
     }
   }, []);
 
+  const loadCurrentShift = useCallback(async () => {
+    try {
+      const res = await shiftsAPI.getCurrent();
+      if (res.success && res.data) {
+        setCurrentShift({
+          id: res.data.id,
+          shiftId: res.data.shiftId,
+          date: res.data.startedAt,
+          startedAt: res.data.startedAt,
+          endedAt: res.data.endedAt,
+          duration: res.data.duration,
+          durationFormatted: formatDuration(res.data.duration),
+          ordersCompleted: res.data.ordersCompleted ?? 0,
+          earnings: res.data.earnings ?? 0,
+          isActive: true,
+        } as ShiftRow);
+      } else {
+        setCurrentShift(null);
+      }
+    } catch (error) {
+      console.log('current shift', error);
+      setCurrentShift(null);
+    }
+  }, []);
+
   useFocusEffect(
     useCallback(() => {
       setLoading(true);
-      loadShifts().finally(() => setLoading(false));
-    }, [loadShifts])
+      Promise.all([loadShifts(), loadCurrentShift()]).finally(() => setLoading(false));
+    }, [loadCurrentShift, loadShifts])
   );
 
   const onRefresh = async () => {
@@ -112,6 +139,24 @@ const ShiftHistoryScreen = () => {
   return (
     <View style={styles.container}>
       <CustomHeader title="Shift History" showBack showAvatar />
+      {currentShift ? (
+        <CustomCard style={styles.activeCard}>
+          <View style={styles.activeHeader}>
+            <Text style={styles.activeTitle}>Active Shift</Text>
+            <Text style={styles.activeBadge}>ONLINE</Text>
+          </View>
+          <Text style={styles.infoLabel}>Started</Text>
+          <Text style={styles.activeText}>
+            {formatDate(currentShift.startedAt)} at {formatTime(currentShift.startedAt)}
+          </Text>
+          <Text style={styles.infoLabel}>Current duration</Text>
+          <Text style={styles.activeText}>{currentShift.durationFormatted}</Text>
+          <View style={styles.statsRow}> 
+            <Text style={styles.stat}>{currentShift.ordersCompleted} orders</Text>
+            <Text style={styles.earn}>Rs. {Math.round(currentShift.earnings).toLocaleString()}</Text>
+          </View>
+        </CustomCard>
+      ) : null}
       {shifts.length === 0 ? (
         <View style={styles.emptyContainer}>
           <Text style={styles.emptyText}>
@@ -199,6 +244,45 @@ const styles = StyleSheet.create({
   statsRow: { flexDirection: 'row', justifyContent: 'space-between' },
   stat: { fontSize: 13, color: COLORS.text.secondary },
   earn: { fontSize: 14, fontWeight: '700', color: COLORS.success },
+  activeCard: {
+    backgroundColor: '#EAF8F7',
+    borderRadius: 16,
+    padding: 16,
+    marginHorizontal: SPACING.padding,
+    marginBottom: 16,
+  },
+  activeHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  activeTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: COLORS.primary,
+  },
+  activeBadge: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.success,
+    backgroundColor: 'rgba(28, 184, 135, 0.15)',
+    paddingVertical: 4,
+    paddingHorizontal: 10,
+    borderRadius: 999,
+  },
+  activeText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: COLORS.text.primary,
+    marginBottom: 10,
+  },
+  infoLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.text.secondary,
+    marginBottom: 4,
+  },
   emptyContainer: {
     flex: 1,
     justifyContent: 'center',
