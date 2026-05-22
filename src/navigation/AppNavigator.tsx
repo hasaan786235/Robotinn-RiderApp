@@ -4,6 +4,7 @@ import { createStackNavigator } from '@react-navigation/stack';
 import AuthNavigator from './AuthNavigator';
 import MainTabNavigator, { MainTabParamList } from './MainTabNavigator';
 import SplashScreen from '../screens/auth/SplashScreen';
+import { navigationRef } from './RootNavigation';
 
 export type RootStackParamList = {
   Splash: undefined;
@@ -15,7 +16,7 @@ const Stack = createStackNavigator<RootStackParamList>();
 
 const AppNavigator = () => {
   return (
-    <NavigationContainer>
+    <NavigationContainer ref={navigationRef}>
       <Stack.Navigator screenOptions={{ headerShown: false }}>
         <Stack.Screen name="Splash" component={SplashScreen} />
         <Stack.Screen name="Auth" component={AuthNavigator} />

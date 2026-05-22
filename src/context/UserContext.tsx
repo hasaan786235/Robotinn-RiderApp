@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useState, useCallback } fr
 import { Alert } from 'react-native';
 import { getData, storeData, removeData, STORAGE_KEYS } from '../storage/asyncStorage';
 import { authAPI, shiftsAPI, notificationsAPI } from '../services/api';
+import { initializeFirebaseMessaging, cleanupFirebaseMessaging } from '../services/firebase';
 
 function formatTimeAgo(iso: string): string {
   try {
@@ -45,6 +46,8 @@ export type AppNotification = {
   body: string;
   time: string;
   read: boolean;
+  type?: string;
+  data?: { [key: string]: any };
 };
 
 type UserContextValue = {
@@ -102,6 +105,10 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
           body: n.message || '',
           time: formatTimeAgo(n.createdAt),
           read: !!n.read,
+          type: n.type || 'system',
+          data: n.data || {},
+          type: n.type || 'system',
+          data: n.data || {},
         }));
         setNotifications(converted);
         await storeData(STORAGE_KEYS.NOTIFICATIONS, converted);
@@ -204,6 +211,24 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
     })();
   }, [refreshShiftFromServer]);
 
+  useEffect(() => {
+    if (!isAuthenticated) {
+      cleanupFirebaseMessaging();
+      return;
+    }
+
+    let cleanup: (() => void) | null = null;
+    initializeFirebaseMessaging().then((dispose) => {
+      if (typeof dispose === 'function') cleanup = dispose;
+    });
+
+    return () => {
+      if (cleanup) {
+        cleanup();
+      }
+    };
+  }, [isAuthenticated]);
+
   const setRider = async (info: Partial<RiderInfo>) => {
     const stored = (await getData(STORAGE_KEYS.USER_INFO)) as RiderInfo | null;
     const merged: RiderInfo = {
@@ -249,6 +274,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
         await setRider(riderInfo);
         await storeData(STORAGE_KEYS.IS_AUTHENTICATED, true);
         setIsAuthenticated(true);
+        await initializeFirebaseMessaging();
         await refreshShiftFromServer();
         return true;
       }

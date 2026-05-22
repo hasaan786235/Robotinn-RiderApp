@@ -8,6 +8,7 @@ export const STORAGE_KEYS = {
   ORDERS: '@orders',
   MESSAGES: '@messages',
   NOTIFICATIONS: '@notifications',
+  FCM_TOKEN: '@fcm_token',
 };
 
 export const storeData = async (key: string, value: any) => {

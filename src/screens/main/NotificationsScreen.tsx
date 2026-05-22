@@ -76,33 +76,22 @@ function colorForType(type: string): string {
 }
 
 const NotificationsScreen = () => {
-  const { markNotificationRead, markAllNotificationsRead, refreshNotifications } = useUser();
+  const { notifications: ctxNotifications, markNotificationRead, markAllNotificationsRead, refreshNotifications } = useUser();
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [notifications, setNotifications] = useState<NotificationItem[]>(ctxNotifications || []);
+
+  React.useEffect(() => {
+    setNotifications(ctxNotifications || []);
+  }, [ctxNotifications]);
 
   const loadNotifications = useCallback(async () => {
     try {
-      const res = await notificationsAPI.getAll({ limit: 100 });
-      if (res.success && Array.isArray(res.data)) {
-        setNotifications(
-          res.data.map((n: any) => ({
-            id: String(n._id || n.id),
-            title: n.title || 'Notification',
-            body: n.message || '',
-            time: formatTimeAgo(n.createdAt),
-            icon: iconForType(n.type),
-            color: colorForType(n.type),
-            read: !!n.read,
-            type: n.type || 'system',
-          }))
-        );
-      }
+      await refreshNotifications();
     } catch (e) {
       console.log('notifications', e);
-      setNotifications([]);
     }
-  }, []);
+  }, [refreshNotifications]);
 
   useFocusEffect(
     useCallback(() => {
@@ -114,7 +103,6 @@ const NotificationsScreen = () => {
   const onRefresh = async () => {
     setRefreshing(true);
     await loadNotifications();
-    await refreshNotifications();
     setRefreshing(false);
   };
 
