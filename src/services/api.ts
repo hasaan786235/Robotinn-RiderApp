@@ -68,6 +68,17 @@ export const authAPI = {
 
     await firestore().collection('users').doc(firebaseUser.uid).set(profile);
 
+    // Create an admin notification for the new rider signup
+    await firestore().collection('notifications').add({
+      recipient: 'admin',
+      title: 'New Rider Registered',
+      message: `${name || 'A new rider'} has registered and is pending approval.`,
+      type: 'rider',
+      read: false,
+      createdAt: new Date().toISOString(),
+      data: { riderId: firebaseUser.uid }
+    });
+
     await Promise.all([
       storeData(STORAGE_KEYS.AUTH_TOKEN, firebaseUser.uid),
       storeData(STORAGE_KEYS.USER_INFO, profile)
@@ -198,6 +209,25 @@ export const ordersAPI = {
       updatedAt: new Date().toISOString()
     });
 
+    try {
+      // Create a customer notification for order acceptance
+      const orderSnap = await firestore().collection('orders').doc(id).get();
+      const order = orderSnap.data();
+      if (order && order.customer?.id) {
+        await firestore().collection('notifications').add({
+          userId: order.customer.id,
+          title: 'Order Accepted',
+          message: `Rider ${riderInfo.name} has accepted your order ${order.orderId}.`,
+          type: 'order',
+          read: false,
+          createdAt: new Date().toISOString(),
+          data: { orderId: id }
+        });
+      }
+    } catch (notifErr) {
+      console.error('Error writing accept notification:', notifErr);
+    }
+
     const updatedSnap = await firestore().collection('orders').doc(id).get();
     return { success: true, data: { id: updatedSnap.id, ...updatedSnap.data() } };
   },
@@ -214,6 +244,25 @@ export const ordersAPI = {
       estimatedDuration: estimatedDuration || null,
       updatedAt: new Date().toISOString()
     });
+
+    try {
+      // Create a customer notification for order status updates
+      const orderSnap = await firestore().collection('orders').doc(id).get();
+      const order = orderSnap.data();
+      if (order && order.customer?.id) {
+        await firestore().collection('notifications').add({
+          userId: order.customer.id,
+          title: `Order Update: ${status}`,
+          message: `Your order ${order.orderId} status has changed to: ${status}.`,
+          type: 'order',
+          read: false,
+          createdAt: new Date().toISOString(),
+          data: { orderId: id }
+        });
+      }
+    } catch (notifErr) {
+      console.error('Error writing updateStatus notification:', notifErr);
+    }
 
     const updatedSnap = await firestore().collection('orders').doc(id).get();
     return { success: true, data: { id: updatedSnap.id, ...updatedSnap.data() } };
@@ -237,6 +286,27 @@ export const ordersAPI = {
       bill,
       updatedAt: new Date().toISOString()
     });
+
+    try {
+      // Create an admin notification for the submitted bill
+      const orderSnap = await firestore().collection('orders').doc(id).get();
+      const orderData = orderSnap.data();
+      const orderId = orderData?.orderId || id;
+      const riderName = orderData?.rider?.name || 'Rider';
+
+      await firestore().collection('notifications').add({
+        recipient: 'admin',
+        title: 'New Bill Submitted',
+        message: `Rider ${riderName} submitted a bill for Order ${orderId}.`,
+        type: 'bill',
+        read: false,
+        createdAt: new Date().toISOString(),
+        data: { orderId: id }
+      });
+    } catch (notifErr) {
+      console.error('Error writing bill notification to Firestore:', notifErr);
+    }
+
     return { success: true };
   },
 };
