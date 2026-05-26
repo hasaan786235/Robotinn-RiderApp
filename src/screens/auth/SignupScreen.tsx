@@ -197,8 +197,10 @@ const SignupScreen = () => {
       return false;
     }
 
-    if (password.length < 6) {
-      setError('Password should be at least 6 characters.');
+    const hasLetter = /[a-zA-Z]/.test(password);
+    const hasNumber = /[0-9]/.test(password);
+    if (password.length < 8 || !hasLetter || !hasNumber) {
+      setError('Password must be at least 8 characters long and contain at least 1 letter and 1 number.');
       return false;
     }
 
@@ -607,7 +609,7 @@ const SignupScreen = () => {
               title="Submit & Sign Up"
               onPress={handleSignup}
               loading={loading}
-              style={[styles.signupButton, { flex: 1, marginLeft: 8 }]}
+              style={[styles.signupButton, { flex: 1, marginLeft: 8, marginTop: 0 }]}
             />
           </View>
         </View>

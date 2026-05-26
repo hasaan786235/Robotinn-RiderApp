@@ -223,14 +223,32 @@ const MessagesScreen = () => {
     }
   }, [selected]);
 
-  // Poll messages while chat is open
+  // Subscribe to real-time messages via Firestore listener
   useEffect(() => {
     if (!selected) return;
-    const interval = setInterval(() => {
-      loadMessages(selected.id, true);
-    }, 4000);
-    return () => clearInterval(interval);
-  }, [selected, loadMessages]);
+
+    const unsubscribe = chatAPI.subscribeMessages(selected.id, async (data: any[]) => {
+      const uid = myUserId || (await getData(STORAGE_KEYS.USER_INFO))?.id;
+      setMessages(
+        data.map((m: any) => ({
+          id: String(m.id),
+          senderId: String(m.senderId),
+          text: m.text,
+          time: m.time || formatListTime(m.createdAt),
+          isMe: uid != null && String(m.senderId) === String(uid),
+        }))
+      );
+      setLoadingChat(false);
+
+      try {
+        await chatAPI.markRead(selected.id);
+      } catch (e) {
+        console.log('Error marking as read', e);
+      }
+    });
+
+    return () => unsubscribe();
+  }, [selected, myUserId]);
 
   const handleBackToInbox = () => {
     setSelected(null);
@@ -375,27 +393,28 @@ const MessagesScreen = () => {
         <View style={styles.placeholder} />
       </View>
 
-      {loadingChat ? (
-        <View style={styles.center}>
-          <ActivityIndicator color={COLORS.primary} />
-        </View>
-      ) : (
-        <FlatList
-          data={messages}
-          keyExtractor={item => item.id}
-          renderItem={renderChatMessage}
-          contentContainerStyle={styles.chatList}
-          showsVerticalScrollIndicator={false}
-          onContentSizeChange={() => {
-            /* list stays at bottom on new messages when user scrolls manually if needed */
-          }}
-        />
-      )}
-
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}
       >
+        {loadingChat ? (
+          <View style={styles.center}>
+            <ActivityIndicator color={COLORS.primary} />
+          </View>
+        ) : (
+          <FlatList
+            data={messages}
+            keyExtractor={item => item.id}
+            renderItem={renderChatMessage}
+            contentContainerStyle={styles.chatList}
+            showsVerticalScrollIndicator={false}
+            onContentSizeChange={() => {
+              /* list stays at bottom on new messages when user scrolls manually if needed */
+            }}
+          />
+        )}
+
         <View style={styles.inputArea}>
           <View style={styles.inputContainer}>
             <TextInput
